@@ -36,7 +36,7 @@ namespace Bivrotha
 
     public sealed class BivrothaOptions
     {
-        public string BaseUrl { get; set; } = "https://edge.bivrotha.net";
+        public string BaseUrl { get; set; } = "https://edge.bivrotha.com";
         public string? ApiKey { get; set; }
         public string? ClientId { get; set; }
         public string? ClientSecret { get; set; }

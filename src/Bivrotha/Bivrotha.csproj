@@ -9,7 +9,7 @@
     <Authors>Bivrotha</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <RepositoryUrl>https://github.com/bivrotha/bivrotha-dotnet</RepositoryUrl>
+    <RepositoryUrl>https://github.com/bivrotha-dev/bivrotha-dotnet</RepositoryUrl>
   </PropertyGroup>
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
