@@ -48,12 +48,62 @@ namespace Bivrotha
         public Func<TimeSpan, CancellationToken, Task>? Sleep { get; set; }
     }
 
-    /// <summary>Thrown for non-retryable (or exhausted) HTTP failures.</summary>
+    /// <summary>One invalid request field from the API error shape.</summary>
+    public sealed class FieldError
+    {
+        public string Path { get; }
+        public string? Rule { get; }
+        public FieldError(string path, string? rule) { Path = path; Rule = rule; }
+    }
+
+    /// <summary>
+    /// Thrown for non-retryable (or exhausted) HTTP failures. Code, Fields, RequestId and Docs come from
+    /// the API error shape {error, message, fields:[{path, rule}], requestId, docs}.
+    /// </summary>
     public sealed class BivrothaException : Exception
     {
         public int Status { get; }
         public string Body { get; }
-        public BivrothaException(int status, string body) : base($"bivrotha: http {status}: {body}") { Status = status; Body = body; }
+        public string Code { get; }
+        public IReadOnlyList<FieldError> Fields { get; }
+        public string? RequestId { get; }
+        public string? Docs { get; }
+        /// <summary>True for 408, 429 and 5xx.</summary>
+        public bool Retryable => Status == 408 || Status == 429 || Status >= 500;
+
+        public BivrothaException(int status, string body) : this(status, body ?? "", Parse(body)) { }
+
+        private BivrothaException(int status, string body, JsonElement j)
+            : base($"bivrotha: http {status} {CodeOf(status, j)}: {MessageOf(status, body, j)}")
+        {
+            Status = status;
+            Body = body;
+            Code = CodeOf(status, j);
+            RequestId = Str(j, "requestId");
+            Docs = Str(j, "docs");
+            var fields = new List<FieldError>();
+            if (j.ValueKind == JsonValueKind.Object && j.TryGetProperty("fields", out var fs) &&
+                fs.ValueKind == JsonValueKind.Array)
+                foreach (var f in fs.EnumerateArray())
+                    if (Str(f, "path") is { } path) fields.Add(new FieldError(path, Str(f, "rule")));
+            Fields = fields;
+        }
+
+        private static JsonElement Parse(string? body)
+        {
+            try { return JsonDocument.Parse(string.IsNullOrEmpty(body) ? "{}" : body).RootElement.Clone(); }
+            catch (JsonException) { return default; } // not JSON: the body becomes the message
+        }
+
+        private static string? Str(JsonElement j, string name) =>
+            j.ValueKind == JsonValueKind.Object && j.TryGetProperty(name, out var v) &&
+            v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
+
+        private static string CodeOf(int status, JsonElement j) =>
+            Str(j, "error") ?? Str(j, "code") ?? $"http_{status}";
+
+        private static string MessageOf(int status, string body, JsonElement j) =>
+            Str(j, "message") ?? (body.Length > 0 ? body.Substring(0, Math.Min(body.Length, 500)) : CodeOf(status, j));
     }
 
     public sealed class BivrothaClient
@@ -164,13 +214,29 @@ namespace Bivrotha
             return await SendAsync(HttpMethod.Get, $"/v1/profiles/{Uri.EscapeDataString(subject)}/features?{q}", null, null, ct).ConfigureAwait(false);
         }
 
-        public Task<JsonElement> RecommendAsync(string slot, string catalog, string? subject = null, int limit = 0, string? purpose = null, CancellationToken ct = default)
+        /// <summary>
+        /// The one recommend body (docs/recommendations.md). <paramref name="extra"/> carries the other fields
+        /// as-is: strategy, itemId, segmentId, candidateIds, seenIds, filters, rules, fields.
+        /// </summary>
+        public Task<JsonElement> RecommendAsync(string? slot = null, string? catalog = null, string? subject = null,
+            int limit = 0, string? purpose = null, IDictionary<string, object?>? extra = null,
+            CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Post, "/v1/recommend",
+                RecommendBody(slot, catalog, subject, limit, purpose, extra), null, ct);
+
+        public static Dictionary<string, object?> RecommendBody(string? slot, string? catalog, string? subject,
+            int limit, string? purpose, IDictionary<string, object?>? extra)
         {
-            var body = new Dictionary<string, object?> { ["slot"] = slot, ["catalog"] = catalog };
+            var body = new Dictionary<string, object?>();
+            if (extra != null)
+                foreach (var kv in extra)
+                    if (kv.Value != null) body[kv.Key] = kv.Value;
+            if (slot != null) body["slot"] = slot;
+            if (catalog != null) body["catalog"] = catalog;
             if (subject != null) body["subject"] = subject;
             if (limit > 0) body["limit"] = limit;
             if (purpose != null) body["purpose"] = purpose;
-            return SendAsync(HttpMethod.Post, "/v1/recommend", body, null, ct);
+            return body;
         }
 
         // Proto-JSON event.v1.Envelope. The scoped id falls back to anonymous/account id, then the event id.

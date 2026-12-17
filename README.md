@@ -30,9 +30,23 @@ await bv.BatchAsync(new[] { new Event { Name = "a" }, new Event { Name = "b", Pu
 var features = await bv.FeaturesAsync("u1", new[] { "intent" }, "personalization");
 ```
 
-Failures throw `BivrothaException` with `Status` and `Body`.
+Failures throw `BivrothaException` with `Status`, `Body`, `Code`, `Fields`, `RequestId`, `Docs` and `Retryable`.
+
+Errors follow the API shape `{error, message, fields:[{path, rule}], requestId, docs}`; 429 and 5xx are
+retried (3 times, jittered backoff, same idempotency key) before the error is raised.
 
 ## API
+
+| Method | Edge route | Notes |
+|---|---|---|
+| `new BivrothaClient(new BivrothaOptions { BaseUrl, ApiKey, PropertyId })` | | `PropertyId` set: `ApiKey` is the property secret, sent as `X-Bivrotha-Property` / `X-Bivrotha-Secret`; or `ClientId` + `ClientSecret` for OAuth |
+| `SetConsent(params string[])` | | Granted purposes; nothing is sent before this |
+| `TrackAsync(Event)` | `POST /v1/events` | `true` if sent |
+| `BatchAsync(IEnumerable<Event>)` | `POST /v1/batch` | Returns the number sent |
+| `IdentifyAsync(Subject, Contact?, traits, purpose)` | `POST /v1/identify` | Email and phone are normalised; the edge tokenises them |
+| `FeaturesAsync(subject, patterns, purpose)` | `GET /v1/profiles/{subject}/features` | |
+| `RecommendAsync(slot, catalog, subject, limit, purpose, extra)` | `POST /v1/recommend` | The one recommend body; `extra` carries `strategy`, `itemId`, `candidateIds`, `filters`, `rules`, ... |
+| `NormalizeContact`, `NewUuidV7` | | Helpers |
 
 ## Compatibility and support
 
