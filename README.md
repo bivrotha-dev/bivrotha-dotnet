@@ -1,14 +1,15 @@
 # Bivrotha .NET SDK
 
-Server-side .NET client for sending consented first-party events to Bivrotha.
+Server-side .NET client for Bivrotha: consent-gated events, identify with contact tokenisation, and profile reads. Targets netstandard2.0 and net8.0.
 
 ## Install
 
-```
-dotnet add package Bivrotha
-```
+Not on NuGet yet. Clone the mirror and reference the project:
 
-Targets netstandard2.0 and net8.0.
+```
+git clone https://github.com/bivrotha-dev/bivrotha-dotnet
+dotnet add reference bivrotha-dotnet/src/Bivrotha/Bivrotha.csproj
+```
 
 ## Usage
 
@@ -17,22 +18,21 @@ using Bivrotha;
 
 var bv = new BivrothaClient(new BivrothaOptions
 {
-    ApiKey = Environment.GetEnvironmentVariable("BIVROTHA_API_KEY"),
-    // or ClientId + ClientSecret (OAuth client credentials),
-    // or PropertyId + ApiKey (property secret)
+    BaseUrl = "https://edge.bivrotha.com",
+    ApiKey = Environment.GetEnvironmentVariable("BV_SECRET"),
+    PropertyId = Environment.GetEnvironmentVariable("BV_PROPERTY"),
 });
 
-// Consent is fail-closed: nothing is sent until SetConsent, and only granted purposes leave.
-bv.SetConsent("analytics");
-
+bv.SetConsent("analytics"); // nothing is sent until consent is set
 await bv.TrackAsync(new Event { Name = "purchase", Props = new Dictionary<string, object?> { ["total"] = 42 }, Subject = new Subject { AccountId = "u1" } });
 await bv.IdentifyAsync(new Subject { AccountId = "u1" }, new Contact { Email = "a@b.com" });
 await bv.BatchAsync(new[] { new Event { Name = "a" }, new Event { Name = "b", Purpose = "advertising" } }); // sends only "a"
+var features = await bv.FeaturesAsync("u1", new[] { "intent" }, "personalization");
 ```
 
-5xx and 429 responses are retried with the same idempotency key; other failures throw `BivrothaException` with the HTTP status.
+Failures throw `BivrothaException` with `Status` and `Body`.
 
-Docs: https://bivrotha.com/docs
+## API
 
 ## Compatibility and support
 
