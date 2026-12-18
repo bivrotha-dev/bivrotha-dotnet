@@ -46,6 +46,10 @@ retried (3 times, jittered backoff, same idempotency key) before the error is ra
 | `IdentifyAsync(Subject, Contact?, traits, purpose)`                       | `POST /v1/identify`                   | Email and phone are normalised; the edge tokenises them                                                                                          |
 | `FeaturesAsync(subject, patterns, purpose)`                               | `GET /v1/profiles/{subject}/features` |                                                                                                                                                  |
 | `RecommendAsync(slot, catalog, subject, limit, purpose, extra)`           | `POST /v1/recommend`                  | The one recommend body; `extra` carries `strategy`, `itemId`, `candidateIds`, `filters`, `rules`, ...                                            |
+| `FlagAsync(key, subject, ...)`, `FlagDecisionAsync`, `RefreshFlagsAsync` | `GET /v1/flags` | Local evaluation (ruleset v2), ETag re-read every `FlagsTtl`; needs the `personalization` purpose |
+| `RevokeAsync(subject, purposes, erase)` | `POST /v1/consent/revoke` | Withdraws purposes (all when null) |
+| `FlushOfflineAsync()` | | With `OfflineDir`, transiently failed sends wait in an outbox and replay in order |
+| `TokenUrl` | | Client-credentials endpoint, default `https://app.bivrotha.com/api/oauth/token` |
 | `NormalizeContact`, `NewUuidV7`                                           |                                       | Helpers                                                                                                                                          |
 
 ## Compatibility and support

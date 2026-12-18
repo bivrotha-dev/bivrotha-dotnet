@@ -46,6 +46,14 @@ namespace Bivrotha
         public int MaxRetries { get; set; }
         public HttpClient? Http { get; set; }
         public Func<TimeSpan, CancellationToken, Task>? Sleep { get; set; }
+        /// <summary>Client-credentials endpoint (the management app, not the edge).</summary>
+        public string TokenUrl { get; set; } = BivrothaClient.DefaultTokenUrl;
+        /// <summary>How long the flag ruleset is cached before an ETag re-read; default 30 s.</summary>
+        public TimeSpan FlagsTtl { get; set; } = TimeSpan.FromSeconds(30);
+        /// <summary>Overrides the property environment in the flag document.</summary>
+        public string? Environment { get; set; }
+        /// <summary>Keeps sends that fail transiently in an outbox file here, replayed in order.</summary>
+        public string? OfflineDir { get; set; }
     }
 
     /// <summary>One invalid request field from the API error shape.</summary>
@@ -109,6 +117,8 @@ namespace Bivrotha
     public sealed class BivrothaClient
     {
         public const string DefaultPurpose = "analytics";
+        /// <summary>Client credentials are exchanged at the management app, not the edge (C7).</summary>
+        public const string DefaultTokenUrl = "https://app.bivrotha.com/api/oauth/token";
         const string Sdk = "bivrotha-dotnet", SdkVersion = "0.1.0";
         static readonly Dictionary<string, string> Purposes = new Dictionary<string, string>
         {
@@ -129,6 +139,20 @@ namespace Bivrotha
         string? jwt;
         DateTimeOffset jwtExp;
         volatile HashSet<string>? consent; // null = unset = denied
+        // flags by key, environment, etag, fetched at
+        volatile FlagCache? flags;
+        readonly HashSet<string> exposed = new HashSet<string>();
+        readonly SemaphoreSlim outboxLock = new SemaphoreSlim(1, 1);
+
+        sealed class FlagCache
+        {
+            public Dictionary<string, JsonElement> Flags = new Dictionary<string, JsonElement>();
+            public string? Env;
+            public string Etag = "";
+            public DateTimeOffset At;
+        }
+
+        string? Outbox => string.IsNullOrEmpty(o.OfflineDir) ? null : System.IO.Path.Combine(o.OfflineDir!, "bivrotha-outbox.jsonl");
 
         public BivrothaClient(BivrothaOptions options)
         {
@@ -178,7 +202,7 @@ namespace Bivrotha
         {
             if (!Allowed(e.Purpose)) return false;
             var id = NewUuidV7();
-            await SendAsync(HttpMethod.Post, "/v1/events", Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null), id, ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Events, Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null), id, ct).ConfigureAwait(false);
             return true;
         }
 
@@ -188,7 +212,7 @@ namespace Bivrotha
             var items = events.Where(e => Allowed(e.Purpose))
                 .Select(e => Envelope(NewUuidV7(), e.Name, e.Props, e.Subject, e.Purpose, null)).ToList();
             if (items.Count == 0) return 0;
-            await SendAsync(HttpMethod.Post, "/v1/batch", new Dictionary<string, object?> { ["events"] = items }, NewUuidV7(), ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Batch, new Dictionary<string, object?> { ["events"] = items }, NewUuidV7(), ct).ConfigureAwait(false);
             return items.Count;
         }
 
@@ -204,8 +228,159 @@ namespace Bivrotha
                 if (!string.IsNullOrEmpty(n.Phone)) ids.Add(new Dictionary<string, object?> { ["kind"] = "phone", ["value"] = n.Phone });
             }
             var id = NewUuidV7();
-            await SendAsync(HttpMethod.Post, "/v1/identify", Envelope(id, "identify", traits, who, purpose, ids), id, ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Identify, Envelope(id, "identify", traits, who, purpose, ids), id, ct).ConfigureAwait(false);
             return true;
+        }
+
+        /// <summary>
+        /// Withdraws purposes (all when null) for subject: collection stops and derived data is dropped.
+        /// erase also deletes the subject's raw events, like a deletion request.
+        /// </summary>
+        public Task<JsonElement> RevokeAsync(string subject, IEnumerable<string>? purposes = null, bool erase = false,
+            CancellationToken ct = default)
+        {
+            var body = new Dictionary<string, object?> { ["subject"] = subject };
+            if (purposes != null) body["purposes"] = purposes.Select(p => Purposes.TryGetValue(p, out var w) ? w : p).ToList();
+            if (erase) body["erase"] = true;
+            return SendAsync(HttpMethod.Post, Routes.ConsentRevoke, body, NewUuidV7(), ct);
+        }
+
+        static bool Transient(Exception e) => !(e is BivrothaException b) || b.Retryable;
+
+        // POST with retries; with OfflineDir a transient failure is kept on disk (with its idempotency
+        // key, so a replay never double-counts) instead of thrown.
+        async Task DeliverAsync(string path, object body, string idem, CancellationToken ct)
+        {
+            try
+            {
+                await SendAsync(HttpMethod.Post, path, body, idem, ct).ConfigureAwait(false);
+            }
+            catch (Exception e) when (Outbox != null && Transient(e) && !ct.IsCancellationRequested)
+            {
+                var line = JsonSerializer.Serialize(new Dictionary<string, object?> { ["path"] = path, ["body"] = body, ["idem"] = idem });
+                await outboxLock.WaitAsync(ct).ConfigureAwait(false);
+                try { System.IO.File.AppendAllText(Outbox!, line + "\n"); }
+                finally { outboxLock.Release(); }
+                return;
+            }
+            if (Outbox != null) await FlushOfflineAsync(ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Replays the offline outbox in order; stops at the first transient failure. A permanent 4xx
+        /// drops that entry. Returns how many entries are still waiting.
+        /// </summary>
+        public async Task<int> FlushOfflineAsync(CancellationToken ct = default)
+        {
+            var file = Outbox;
+            if (file == null || !System.IO.File.Exists(file)) return 0;
+            await outboxLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var lines = System.IO.File.ReadAllLines(file).Where(l => l.Trim().Length > 0).ToList();
+                var left = new List<string>();
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    using var it = JsonDocument.Parse(lines[i]);
+                    var r = it.RootElement;
+                    try
+                    {
+                        await SendAsync(HttpMethod.Post, r.GetProperty("path").GetString()!, r.GetProperty("body").Clone(),
+                            r.GetProperty("idem").GetString(), ct).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (Transient(e))
+                    {
+                        left = lines.Skip(i).ToList();
+                        break;
+                    }
+                    catch (BivrothaException) { } // permanent 4xx: drop the entry
+                }
+                System.IO.File.WriteAllLines(file + ".tmp", left);
+                if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
+                System.IO.File.Move(file + ".tmp", file);
+                return left.Count;
+            }
+            finally { outboxLock.Release(); }
+        }
+
+        /// <summary>Fetches the flag document now (conditional on the last ETag).</summary>
+        public async Task RefreshFlagsAsync(CancellationToken ct = default)
+        {
+            var cur = flags;
+            using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + Routes.Flags);
+            await AuthorizeAsync(req, ct).ConfigureAwait(false);
+            if (cur != null && cur.Etag.Length > 0) req.Headers.TryAddWithoutValidation("if-none-match", cur.Etag);
+            using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
+            var raw = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if ((int)res.StatusCode == 304 && cur != null)
+            {
+                flags = new FlagCache { Flags = cur.Flags, Env = cur.Env, Etag = cur.Etag, At = DateTimeOffset.UtcNow };
+                return;
+            }
+            if ((int)res.StatusCode >= 300) throw new BivrothaException((int)res.StatusCode, raw);
+            using var doc = JsonDocument.Parse(raw);
+            var next = new FlagCache { Etag = res.Headers.ETag?.ToString() ?? "", At = DateTimeOffset.UtcNow };
+            if (doc.RootElement.TryGetProperty("environment", out var env) && env.ValueKind == JsonValueKind.String)
+                next.Env = env.GetString();
+            if (doc.RootElement.TryGetProperty("flags", out var fs) && fs.ValueKind == JsonValueKind.Array)
+                foreach (var f in fs.EnumerateArray())
+                    if (f.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String) next.Flags[k.GetString()!] = f.Clone();
+            flags = next;
+        }
+
+        /// <summary>
+        /// Evaluates key locally for subject (the account id once known, so the variant is the same on
+        /// every device). Without the personalization purpose or for an unknown flag: the fallback.
+        /// One $exposure event is tracked per subject, flag and variant.
+        /// </summary>
+        public async Task<FlagDecision> FlagDecisionAsync(string key, string? subject, IEnumerable<string>? segments = null,
+            IDictionary<string, object?>? traits = null, string fallback = "control", CancellationToken ct = default)
+        {
+            if (!Allowed("personalization")) return FlagDecision.Miss(fallback, "no_consent");
+            var cur = flags;
+            if (cur == null || DateTimeOffset.UtcNow - cur.At >= o.FlagsTtl)
+            {
+                try { await RefreshFlagsAsync(ct).ConfigureAwait(false); }
+                catch (Exception) when (cur != null && !ct.IsCancellationRequested) { }
+                catch (Exception) when (!ct.IsCancellationRequested) { return FlagDecision.Miss(fallback, "unknown_flag"); }
+                cur = flags!;
+            }
+            if (!cur.Flags.TryGetValue(key, out var f)) return FlagDecision.Miss(fallback, "unknown_flag");
+            var ctx = Flags.Parse(JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["subject"] = subject, ["personalization"] = true,
+                ["segments"] = (segments ?? Enumerable.Empty<string>()).ToList(),
+                ["traits"] = traits ?? new Dictionary<string, object?>(),
+                ["environment"] = o.Environment ?? cur.Env,
+                ["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            }));
+            var d = Flags.Evaluate(f, ctx);
+            if (d.Exposure && !string.IsNullOrEmpty(subject)) await ExposeAsync(key, d.Variant, subject!, ct).ConfigureAwait(false);
+            return d.WithReason(d.Exposure ? "evaluated" : "default");
+        }
+
+        /// <summary>The variant key; see <see cref="FlagDecisionAsync"/>.</summary>
+        public async Task<string> FlagAsync(string key, string? subject, IEnumerable<string>? segments = null,
+            IDictionary<string, object?>? traits = null, string fallback = "control", CancellationToken ct = default) =>
+            (await FlagDecisionAsync(key, subject, segments, traits, fallback, ct).ConfigureAwait(false)).Variant;
+
+        async Task ExposeAsync(string key, string variant, string subject, CancellationToken ct)
+        {
+            var k = $"{key}\0{variant}\0{subject}";
+            lock (exposed)
+            {
+                if (!exposed.Add(k)) return;
+                if (exposed.Count > 50_000) exposed.Clear(); // bounded; readouts dedupe repeats
+            }
+            try
+            {
+                await TrackAsync(new Event
+                {
+                    Name = "$exposure", Subject = new Subject { AnonymousId = subject },
+                    Props = new Dictionary<string, object?> { ["flag"] = key, ["variant"] = variant },
+                }, ct).ConfigureAwait(false);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { } // an exposure must never break the caller
         }
 
         public async Task<JsonElement> FeaturesAsync(string subject, IEnumerable<string> patterns, string purpose, CancellationToken ct = default)
@@ -221,7 +396,7 @@ namespace Bivrotha
         public Task<JsonElement> RecommendAsync(string? slot = null, string? catalog = null, string? subject = null,
             int limit = 0, string? purpose = null, IDictionary<string, object?>? extra = null,
             CancellationToken ct = default) =>
-            SendAsync(HttpMethod.Post, "/v1/recommend",
+            SendAsync(HttpMethod.Post, Routes.Recommend,
                 RecommendBody(slot, catalog, subject, limit, purpose, extra), null, ct);
 
         public static Dictionary<string, object?> RecommendBody(string? slot, string? catalog, string? subject,
@@ -271,7 +446,7 @@ namespace Bivrotha
                 {
                     ["grant_type"] = "client_credentials", ["client_id"] = o.ClientId!, ["client_secret"] = o.ClientSecret!,
                 });
-                using var res = await http.PostAsync(baseUrl + "/v1/oauth/token", form, ct).ConfigureAwait(false);
+                using var res = await http.PostAsync(o.TokenUrl, form, ct).ConfigureAwait(false);
                 var raw = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if ((int)res.StatusCode >= 300) throw new BivrothaException((int)res.StatusCode, "token request failed");
                 using var doc = JsonDocument.Parse(raw);
@@ -313,15 +488,20 @@ namespace Bivrotha
             return (o.Sleep ?? Task.Delay)(TimeSpan.FromMilliseconds(ms), ct);
         }
 
-        async Task<(int, string)> OnceAsync(HttpMethod method, string path, string? payload, string? idem, CancellationToken ct)
+        async Task AuthorizeAsync(HttpRequestMessage req, CancellationToken ct)
         {
-            using var req = new HttpRequestMessage(method, baseUrl + path);
             if (!string.IsNullOrEmpty(o.PropertyId))
             {
                 req.Headers.TryAddWithoutValidation("x-bivrotha-property", o.PropertyId);
                 req.Headers.TryAddWithoutValidation("x-bivrotha-secret", o.ApiKey);
             }
             else req.Headers.TryAddWithoutValidation("authorization", "Bearer " + await TokenAsync(ct).ConfigureAwait(false));
+        }
+
+        async Task<(int, string)> OnceAsync(HttpMethod method, string path, string? payload, string? idem, CancellationToken ct)
+        {
+            using var req = new HttpRequestMessage(method, baseUrl + path);
+            await AuthorizeAsync(req, ct).ConfigureAwait(false);
             if (payload != null) req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
             if (idem != null) req.Headers.TryAddWithoutValidation("idempotency-key", idem);
             using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
