@@ -121,7 +121,7 @@ namespace Bivrotha
         public const string DefaultPurpose = "analytics";
         /// <summary>Client credentials are exchanged at the management app, not the edge (C7).</summary>
         public const string DefaultTokenUrl = "https://app.bivrotha.com/api/oauth/token";
-        const string Sdk = "bivrotha-dotnet", SdkVersion = "0.1.0";
+        const string Sdk = "bivrotha-dotnet", SdkVersion = "0.3.0";
         static readonly Dictionary<string, string> Purposes = new Dictionary<string, string>
         {
             ["personalization"] = "PURPOSE_PERSONALIZATION", ["analytics"] = "PURPOSE_ANALYTICS",
