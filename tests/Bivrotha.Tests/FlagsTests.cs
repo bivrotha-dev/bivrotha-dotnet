@@ -15,9 +15,13 @@ using Xunit;
 
 public class FlagsTests
 {
-    static JsonElement Vectors([CallerFilePath] string here = "") =>
-        JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "../../../flags-v2-vectors.json")))
-            .RootElement.Clone();
+    static JsonElement Vectors([CallerFilePath] string here = "")
+    {
+        var dir = Path.GetDirectoryName(here)!;
+        var mirror = Path.Combine(dir, "../../testdata/flags-v2-vectors.json");
+        var path = File.Exists(mirror) ? mirror : Path.Combine(dir, "../../../flags-v2-vectors.json");
+        return JsonDocument.Parse(File.ReadAllText(path)).RootElement.Clone();
+    }
 
     [Fact]
     public void SharedV2Vectors()
