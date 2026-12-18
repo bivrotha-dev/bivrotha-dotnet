@@ -11,6 +11,8 @@ namespace Bivrotha
         public const string Flags = "/v1/flags";
         public const string FlagsStream = "/v1/flags/stream";
         public const string Recommend = "/v1/recommend";
+        public const string Lookalike = "/v1/lookalike";
+        public const string LookalikeScore = "/v1/lookalike/score";
         public const string SdkConfig = "/v1/sdk-config";
         public const string Profile = "/v1/profiles/{subject}";
         public const string ProfileFeatures = "/v1/profiles/{subject}/features";

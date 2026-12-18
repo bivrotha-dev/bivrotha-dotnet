@@ -627,6 +627,39 @@ namespace Bivrotha
             SendAsync(HttpMethod.Post, Routes.Recommend,
                 RecommendBody(slot, catalog, subject, limit, purpose, extra), null, ct);
 
+        /// <summary>
+        /// What visitors like this one went on to do (POST /v1/lookalike, docs/lookalikes.md): aggregates
+        /// over at least 50 similar past visitors, never ids. <paramref name="context"/> is the first request
+        /// and session (referrer, utm, userAgent, landingUrl, localHour, events); <paramref name="options"/>
+        /// may hold subject, consent, scope, outcomes and explain. Nulls are dropped; nothing is attached.
+        /// </summary>
+        public Task<JsonElement> LookalikeAsync(IDictionary<string, object?>? context = null,
+            IDictionary<string, object?>? options = null, CancellationToken ct = default)
+        {
+            var body = LookalikeBody(options);
+            if (context != null) body["context"] = context;
+            return SendAsync(HttpMethod.Post, Routes.Lookalike, body, null, ct);
+        }
+
+        /// <summary>Similarity to a seed (segment, audience, list, best_customers); options: subject or context.</summary>
+        public Task<JsonElement> LookalikeScoreAsync(string seed, IDictionary<string, object?>? options = null,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(seed)) throw new ArgumentException("seed is required", nameof(seed));
+            var body = new Dictionary<string, object?> { ["seed"] = seed };
+            foreach (var kv in LookalikeBody(options)) body[kv.Key] = kv.Value;
+            return SendAsync(HttpMethod.Post, Routes.LookalikeScore, body, null, ct);
+        }
+
+        static Dictionary<string, object?> LookalikeBody(IDictionary<string, object?>? options)
+        {
+            var body = new Dictionary<string, object?>();
+            if (options != null)
+                foreach (var kv in options)
+                    if (kv.Value != null) body[kv.Key] = kv.Value;
+            return body;
+        }
+
         public static Dictionary<string, object?> RecommendBody(string? slot, string? catalog, string? subject,
             int limit, string? purpose, IDictionary<string, object?>? extra)
         {
