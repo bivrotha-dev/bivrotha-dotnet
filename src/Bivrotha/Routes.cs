@@ -23,5 +23,11 @@ namespace Bivrotha
         public const string EventFate = "/v1/events/{id}";
         public const string Group = "/v1/groups/{group}";
         public const string Messages = "/v1/profiles/{subject}/messages";
+        public const string Traits = "/v1/traits";
+        public const string GroupEvent = "/v1/group";
+        public const string ProfileLookup = "/v1/profiles/lookup";
+        public const string BulkImport = "/v1/import";
+        public const string SegmentMembership = "/v1/segments/{segment}/membership/{subject}";
+        public const string Consent = "/v1/consent/{subject}";
     }
 }
