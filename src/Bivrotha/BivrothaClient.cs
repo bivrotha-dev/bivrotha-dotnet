@@ -661,6 +661,90 @@ namespace Bivrotha
             return env;
         }
 
+        // Management API (EV-10, REC-3): the host the token URL points at, like the py SDK.
+        string Mgmt(string path, IDictionary<string, string?>? q = null)
+        {
+            var i = o.TokenUrl.IndexOf("/api/oauth/token", StringComparison.Ordinal);
+            var url = (i >= 0 ? o.TokenUrl.Substring(0, i) : o.TokenUrl).TrimEnd('/') + "/api/v1" + path;
+            var qs = q == null ? "" : string.Join("&", q.Where(kv => !string.IsNullOrEmpty(kv.Value))
+                .Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
+            return qs.Length == 0 ? url : url + "?" + qs;
+        }
+
+        /// <summary>DELETE /events by subject, event id or time range; dryRun counts without deleting.</summary>
+        public Task<JsonElement> DeleteEventsAsync(string? subject = null, string? eventId = null, string? from = null,
+            string? to = null, string? eventName = null, bool dryRun = false, CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(subject) && string.IsNullOrEmpty(eventId) && string.IsNullOrEmpty(from) && string.IsNullOrEmpty(to))
+                throw new ArgumentException("subject, eventId or a time range required");
+            var q = new Dictionary<string, string?>
+            {
+                ["subject"] = subject, ["eventId"] = eventId, ["from"] = from, ["to"] = to,
+                ["eventName"] = eventName, ["propertyId"] = o.PropertyId, ["dryRun"] = dryRun ? "true" : null,
+            };
+            return SendAsync(HttpMethod.Delete, Mgmt("/events", q), null, NewUuidV7(), ct);
+        }
+
+        /// <summary>POST /events/refunds: full refund when amount (a decimal string) is null.</summary>
+        public Task<JsonElement> RefundAsync(string eventId, string reason, string? amount = null, string? currency = null,
+            CancellationToken ct = default)
+        {
+            var body = new Dictionary<string, object?> { ["eventId"] = eventId, ["reason"] = reason };
+            if (amount != null) body["amount"] = amount;
+            if (currency != null) body["currency"] = currency;
+            return SendAsync(HttpMethod.Post, Mgmt("/events/refunds"), body, NewUuidV7(), ct);
+        }
+
+        /// <summary>GET /events/refunds, optionally for one purchase.</summary>
+        public Task<JsonElement> RefundsAsync(string? eventId = null, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Mgmt("/events/refunds", new Dictionary<string, string?> { ["eventId"] = eventId }), null, null, ct);
+
+        /// <summary>
+        /// PUT /catalogs/items in chunks of 1000. mode "replace" over more than one chunk uses a replace
+        /// session: nothing is deleted until commit; a failed chunk aborts it. Returns upserted and deleted.
+        /// </summary>
+        public async Task<(long Upserted, long? Deleted)> CatalogUpsertAsync(IReadOnlyList<object> items,
+            string catalog = "default", string mode = "upsert", CancellationToken ct = default)
+        {
+            if (items.Count == 0) return (0, null);
+            var url = Mgmt("/catalogs/items");
+            string? rid = null;
+            if (mode == "replace" && items.Count > 1000)
+                rid = (await SendAsync(HttpMethod.Post, url + "/replace", new Dictionary<string, object?> { ["catalog"] = catalog },
+                    NewUuidV7(), ct).ConfigureAwait(false)).GetProperty("replaceId").GetString();
+            long upserted = 0;
+            long? deleted = null;
+            try
+            {
+                for (var i = 0; i < items.Count; i += 1000)
+                {
+                    var body = new Dictionary<string, object?>
+                    {
+                        ["catalog"] = catalog, ["mode"] = mode, ["items"] = items.Skip(i).Take(1000).ToList(),
+                    };
+                    if (rid != null) body["replaceId"] = rid;
+                    var r = await SendAsync(HttpMethod.Put, url, body, NewUuidV7(), ct).ConfigureAwait(false);
+                    if (r.ValueKind == JsonValueKind.Object)
+                    {
+                        if (r.TryGetProperty("upserted", out var u)) upserted += u.GetInt64();
+                        if (r.TryGetProperty("deleted", out var d)) deleted = d.GetInt64();
+                    }
+                }
+                if (rid != null)
+                    deleted = (await SendAsync(HttpMethod.Post, url + "/replace/commit",
+                        new Dictionary<string, object?> { ["catalog"] = catalog, ["replaceId"] = rid }, NewUuidV7(), ct)
+                        .ConfigureAwait(false)).GetProperty("deleted").GetInt64();
+            }
+            catch
+            {
+                if (rid != null)
+                    try { await SendAsync(HttpMethod.Delete, url + "/replace?replaceId=" + Uri.EscapeDataString(rid), null, null, ct).ConfigureAwait(false); }
+                    catch { /* the session expires on its own and deletes nothing */ }
+                throw;
+            }
+            return (upserted, deleted);
+        }
+
         async Task<string> TokenAsync(CancellationToken ct)
         {
             if (!string.IsNullOrEmpty(o.ApiKey)) return o.ApiKey!;
@@ -726,7 +810,7 @@ namespace Bivrotha
 
         async Task<(int, string)> OnceAsync(HttpMethod method, string path, string? payload, string? idem, CancellationToken ct)
         {
-            using var req = new HttpRequestMessage(method, baseUrl + path);
+            using var req = new HttpRequestMessage(method, path.StartsWith("http://") || path.StartsWith("https://") ? path : baseUrl + path);
             await AuthorizeAsync(req, ct).ConfigureAwait(false);
             if (payload != null) req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
             if (idem != null) req.Headers.TryAddWithoutValidation("idempotency-key", idem);
