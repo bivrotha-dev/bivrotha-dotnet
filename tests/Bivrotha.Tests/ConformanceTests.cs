@@ -18,10 +18,10 @@ public class ConformanceTests
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../.."));
         var mirror = Path.Combine(root, "testdata/conformance.json");
-        return File.Exists(mirror) ? mirror : Path.Combine(root, "../py/conformance.json");
+        return File.Exists(mirror) ? mirror : Path.Combine(root, "../conformance.json");
     }
 
-    static readonly JsonElement Cases = JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty("cases");
+    static readonly JsonElement Cases = JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty("server").GetProperty("cases");
 
     public static IEnumerable<object[]> Names() =>
         Cases.EnumerateArray().SelectMany(c => new[] { new object[] { c.GetProperty("name").GetString()!, "fake" }, new object[] { c.GetProperty("name").GetString()!, "live" } });
