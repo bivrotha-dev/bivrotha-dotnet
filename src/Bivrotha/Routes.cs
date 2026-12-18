@@ -18,5 +18,10 @@ namespace Bivrotha
         public const string VisitorTokens = "/v1/visitor-tokens";
         public const string ProfileChanges = "/v1/profiles/changes";
         public const string ProfileChangesStream = "/v1/profiles/changes/stream";
+        public const string PreferenceHistory = "/v1/profiles/{subject}/preferences/history";
+        public const string Alias = "/v1/alias";
+        public const string EventFate = "/v1/events/{id}";
+        public const string Group = "/v1/groups/{group}";
+        public const string Messages = "/v1/profiles/{subject}/messages";
     }
 }

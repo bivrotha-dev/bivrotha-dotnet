@@ -386,7 +386,159 @@ namespace Bivrotha
         public async Task<JsonElement> FeaturesAsync(string subject, IEnumerable<string> patterns, string purpose, CancellationToken ct = default)
         {
             var q = $"keys={Uri.EscapeDataString(string.Join(",", patterns))}&purpose={Uri.EscapeDataString(purpose)}";
-            return await SendAsync(HttpMethod.Get, $"/v1/profiles/{Uri.EscapeDataString(subject)}/features?{q}", null, null, ct).ConfigureAwait(false);
+            return await SendAsync(HttpMethod.Get, SubjectPath(Routes.ProfileFeatures, subject) + "?" + q,
+                null, null, ct).ConfigureAwait(false);
+        }
+
+        static string SubjectPath(string route, string subject) =>
+            route.Replace("{subject}", Uri.EscapeDataString(subject));
+
+        static string Query(params (string Key, string? Value)[] kv) => string.Join("&",
+            kv.Where(p => p.Value != null)
+                .Select(p => p.Key + "=" + Uri.EscapeDataString(p.Value!)));
+
+        /// <summary>
+        /// The profile document (PRO-1); an unknown subject is {"known": false}, not an error.
+        /// include and keys narrow it; explain adds why each value is there (PRO-4).
+        /// </summary>
+        public async Task<JsonElement> ProfileAsync(string subject,
+            string purpose = "personalization", IEnumerable<string>? include = null,
+            IEnumerable<string>? keys = null, bool explain = false, CancellationToken ct = default)
+        {
+            var inc = include == null ? null : string.Join(",", include);
+            var ks = keys == null ? null : string.Join(",", keys);
+            var q = Query(("purpose", purpose), ("include", inc == "" ? null : inc),
+                ("keys", ks == "" ? null : ks), ("explain", explain ? "1" : null));
+            try
+            {
+                return await SendAsync(HttpMethod.Get, SubjectPath(Routes.Profile, subject) + "?" + q,
+                    null, null, ct).ConfigureAwait(false);
+            }
+            catch (BivrothaException e) when (e.Status == 404)
+            {
+                using var doc = JsonDocument.Parse("{\"known\":false}");
+                return doc.RootElement.Clone();
+            }
+        }
+
+        public Task<JsonElement> GetPreferencesAsync(string subject,
+            CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, SubjectPath(Routes.ProfilePreferences, subject), null, null, ct);
+
+        /// <summary>Stated preferences (PREF-1); a null value clears that key. Needs
+        /// personalization; false without a call when it is not granted.</summary>
+        public async Task<bool> SetPreferencesAsync(string subject,
+            IDictionary<string, object?> values, CancellationToken ct = default)
+        {
+            if (!Allowed("personalization")) return false;
+            await SendAsync(HttpMethod.Put, SubjectPath(Routes.ProfilePreferences, subject),
+                new Dictionary<string, object?> { ["values"] = values }, NewUuidV7(), ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+
+        public Task<JsonElement> ClearPreferencesAsync(string subject,
+            CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Delete, SubjectPath(Routes.ProfilePreferences, subject), null, null, ct);
+
+        /// <summary>
+        /// Joins an anonymous id to an account at login (ID-2) and says what happened: profileId,
+        /// merged, accountWasKnown, eventsMoved. null without consent; a shared-device clash
+        /// throws BivrothaException 409 identity_conflict.
+        /// </summary>
+        public async Task<JsonElement?> AliasAsync(string anonymousId, string accountId,
+            string? purpose = null, CancellationToken ct = default)
+        {
+            if (!Allowed(purpose)) return null;
+            var body = new Dictionary<string, object?>
+            {
+                ["anonymousId"] = anonymousId,
+                ["accountId"] = accountId,
+            };
+            return await SendAsync(HttpMethod.Post, Routes.Alias, body, null, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>Did it arrive: {"event": {"id", "status", "reason", ...}}.</summary>
+        public Task<JsonElement> EventFateAsync(string eventId, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Routes.EventFate.Replace("{id}", Uri.EscapeDataString(eventId)),
+                null, null, ct);
+
+        /// <summary>Newest events of the property in any lane, by status and subject
+        /// (P0-3).</summary>
+        public Task<JsonElement> RecentEventsAsync(string? status = null, string? subject = null,
+            int? limit = null, CancellationToken ct = default)
+        {
+            var q = Query(("status", status), ("subject", subject), ("limit", limit?.ToString()));
+            return SendAsync(HttpMethod.Get, q.Length == 0 ? Routes.Events : Routes.Events + "?" + q,
+                null, null, ct);
+        }
+
+        /// <summary>Profile changes after <paramref name="after"/> (PRO-10): {changes, next}.
+        /// names "legacy" returns segment_* kinds.</summary>
+        public Task<JsonElement> ChangesAsync(string? after = null, string? subject = null,
+            int? limit = null, string? names = null, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Routes.ProfileChanges + "?" + Query(("after", after),
+                ("subject", subject), ("limit", limit?.ToString()), ("names", names)),
+                null, null, ct);
+
+        /// <summary>
+        /// Follows the SSE change stream, calling onChange per change, reconnecting from the last
+        /// id with jittered backoff until ct is cancelled. A 4xx other than 429 throws.
+        /// </summary>
+        public async Task ChangeStreamAsync(Action<JsonElement> onChange, string? after = null,
+            string? subject = null, string? names = null, CancellationToken ct = default)
+        {
+            var backoff = 1000.0;
+            while (!ct.IsCancellationRequested)
+            {
+                var q = Query(("after", after), ("subject", subject), ("names", names));
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get,
+                        baseUrl + Routes.ProfileChangesStream + "?" + q);
+                    await AuthorizeAsync(req, ct).ConfigureAwait(false);
+                    req.Headers.TryAddWithoutValidation("accept", "text/event-stream");
+                    using var res = await http
+                        .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct)
+                        .ConfigureAwait(false);
+                    var code = (int)res.StatusCode;
+                    if (code >= 400 && code < 500 && code != 429)
+                        throw new BivrothaException(code,
+                            await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+                    if (code == 200)
+                    {
+                        using var stream =
+                            await res.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                        using var reader = new System.IO.StreamReader(stream, Encoding.UTF8);
+                        var parser = new Sse();
+                        var cb = new char[8192];
+                        int n;
+                        while (!ct.IsCancellationRequested
+                            && (n = await reader.ReadAsync(cb, 0, cb.Length)
+                                .ConfigureAwait(false)) > 0)
+                        {
+                            foreach (var ev in parser.Feed(new string(cb, 0, n)))
+                            {
+                                if (ev.Event != "change") continue;
+                                using var doc = JsonDocument.Parse(ev.Data);
+                                var ch = doc.RootElement.Clone();
+                                after = ev.Id.Length > 0 ? ev.Id
+                                    : ch.TryGetProperty("id", out var cid) ? cid.ToString() : after;
+                                backoff = 1000;
+                                onChange(ch);
+                            }
+                        }
+                    }
+                }
+                catch (BivrothaException) { throw; }
+                catch (Exception) when (!ct.IsCancellationRequested) { } // reconnect below
+                if (ct.IsCancellationRequested) return;
+                var r = rng ??= new Random(Guid.NewGuid().GetHashCode());
+                var wait = TimeSpan.FromMilliseconds(backoff / 2 + r.NextDouble() * backoff);
+                try { await (o.Sleep ?? Task.Delay)(wait, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+                backoff = Math.Min(backoff * 2, 30000);
+            }
         }
 
         /// <summary>Who or what set each preference value (stated, inferred or network),
@@ -394,8 +546,7 @@ namespace Bivrotha
         public async Task<JsonElement> PreferenceHistoryAsync(
             string subject, int limit = 100, CancellationToken ct = default)
         {
-            var s = Uri.EscapeDataString(subject);
-            var path = $"/v1/profiles/{s}/preferences/history?limit={limit}";
+            var path = SubjectPath(Routes.PreferenceHistory, subject) + $"?limit={limit}";
             return await SendAsync(HttpMethod.Get, path, null, null, ct).ConfigureAwait(false);
         }
 
@@ -420,8 +571,8 @@ namespace Bivrotha
         /// </summary>
         public Task<JsonElement> SetGroupAsync(string groupId, object update,
             CancellationToken ct = default) =>
-            SendAsync(HttpMethod.Put, $"/v1/groups/{Uri.EscapeDataString(groupId)}", update, null,
-                ct);
+            SendAsync(HttpMethod.Put, Routes.Group.Replace("{group}", Uri.EscapeDataString(groupId)),
+                update, null, ct);
 
         /// <summary>The group rolled up from its members' consent-gated documents.</summary>
         public Task<JsonElement> GetGroupAsync(string groupId, string? purpose = null,
@@ -431,7 +582,7 @@ namespace Bivrotha
             if (purpose != null) q.Add($"purpose={Uri.EscapeDataString(purpose)}");
             if (after != null) q.Add($"after={Uri.EscapeDataString(after)}");
             if (limit != null) q.Add($"limit={limit}");
-            var path = $"/v1/groups/{Uri.EscapeDataString(groupId)}"
+            var path = Routes.Group.Replace("{group}", Uri.EscapeDataString(groupId))
                 + (q.Count > 0 ? "?" + string.Join("&", q) : "");
             return SendAsync(HttpMethod.Get, path, null, null, ct);
         }
