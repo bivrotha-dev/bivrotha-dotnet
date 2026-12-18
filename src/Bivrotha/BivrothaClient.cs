@@ -385,7 +385,7 @@ namespace Bivrotha
 
         public async Task<JsonElement> FeaturesAsync(string subject, IEnumerable<string> patterns, string purpose, CancellationToken ct = default)
         {
-            var q = $"names={Uri.EscapeDataString(string.Join(",", patterns))}&purpose={Uri.EscapeDataString(purpose)}";
+            var q = $"keys={Uri.EscapeDataString(string.Join(",", patterns))}&purpose={Uri.EscapeDataString(purpose)}";
             return await SendAsync(HttpMethod.Get, $"/v1/profiles/{Uri.EscapeDataString(subject)}/features?{q}", null, null, ct).ConfigureAwait(false);
         }
 
