@@ -389,6 +389,16 @@ namespace Bivrotha
             return await SendAsync(HttpMethod.Get, $"/v1/profiles/{Uri.EscapeDataString(subject)}/features?{q}", null, null, ct).ConfigureAwait(false);
         }
 
+        /// <summary>Who or what set each preference value (stated, inferred or network),
+        /// newest first.</summary>
+        public async Task<JsonElement> PreferenceHistoryAsync(
+            string subject, int limit = 100, CancellationToken ct = default)
+        {
+            var s = Uri.EscapeDataString(subject);
+            var path = $"/v1/profiles/{s}/preferences/history?limit={limit}";
+            return await SendAsync(HttpMethod.Get, path, null, null, ct).ConfigureAwait(false);
+        }
+
         /// <summary>
         /// Mints a visitor token (PRO-6) for the anonymous visitor this server served; the
         /// browser sends it as X-Bivrotha-Visitor to read or change only that visitor's
