@@ -202,7 +202,7 @@ namespace Bivrotha
         {
             if (!Allowed(e.Purpose)) return false;
             var id = NewUuidV7();
-            await DeliverAsync("/v1/events", Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null), id, ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Events, Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null), id, ct).ConfigureAwait(false);
             return true;
         }
 
@@ -212,7 +212,7 @@ namespace Bivrotha
             var items = events.Where(e => Allowed(e.Purpose))
                 .Select(e => Envelope(NewUuidV7(), e.Name, e.Props, e.Subject, e.Purpose, null)).ToList();
             if (items.Count == 0) return 0;
-            await DeliverAsync("/v1/batch", new Dictionary<string, object?> { ["events"] = items }, NewUuidV7(), ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Batch, new Dictionary<string, object?> { ["events"] = items }, NewUuidV7(), ct).ConfigureAwait(false);
             return items.Count;
         }
 
@@ -228,7 +228,7 @@ namespace Bivrotha
                 if (!string.IsNullOrEmpty(n.Phone)) ids.Add(new Dictionary<string, object?> { ["kind"] = "phone", ["value"] = n.Phone });
             }
             var id = NewUuidV7();
-            await DeliverAsync("/v1/identify", Envelope(id, "identify", traits, who, purpose, ids), id, ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Identify, Envelope(id, "identify", traits, who, purpose, ids), id, ct).ConfigureAwait(false);
             return true;
         }
 
@@ -242,7 +242,7 @@ namespace Bivrotha
             var body = new Dictionary<string, object?> { ["subject"] = subject };
             if (purposes != null) body["purposes"] = purposes.Select(p => Purposes.TryGetValue(p, out var w) ? w : p).ToList();
             if (erase) body["erase"] = true;
-            return SendAsync(HttpMethod.Post, "/v1/consent/revoke", body, NewUuidV7(), ct);
+            return SendAsync(HttpMethod.Post, Routes.ConsentRevoke, body, NewUuidV7(), ct);
         }
 
         static bool Transient(Exception e) => !(e is BivrothaException b) || b.Retryable;
@@ -307,7 +307,7 @@ namespace Bivrotha
         public async Task RefreshFlagsAsync(CancellationToken ct = default)
         {
             var cur = flags;
-            using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/v1/flags");
+            using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + Routes.Flags);
             await AuthorizeAsync(req, ct).ConfigureAwait(false);
             if (cur != null && cur.Etag.Length > 0) req.Headers.TryAddWithoutValidation("if-none-match", cur.Etag);
             using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
@@ -396,7 +396,7 @@ namespace Bivrotha
         public Task<JsonElement> RecommendAsync(string? slot = null, string? catalog = null, string? subject = null,
             int limit = 0, string? purpose = null, IDictionary<string, object?>? extra = null,
             CancellationToken ct = default) =>
-            SendAsync(HttpMethod.Post, "/v1/recommend",
+            SendAsync(HttpMethod.Post, Routes.Recommend,
                 RecommendBody(slot, catalog, subject, limit, purpose, extra), null, ct);
 
         public static Dictionary<string, object?> RecommendBody(string? slot, string? catalog, string? subject,
