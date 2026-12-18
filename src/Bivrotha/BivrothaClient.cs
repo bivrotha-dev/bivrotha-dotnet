@@ -36,7 +36,9 @@ namespace Bivrotha
 
     public sealed class BivrothaOptions
     {
-        public string BaseUrl { get; set; } = "https://edge.bivrotha.com";
+        /// <summary>Default BIVROTHA_EDGE_URL, else https://edge.bivrotha.com.</summary>
+        public string BaseUrl { get; set; } =
+            BivrothaClient.EnvDefault("EDGE_URL") ?? "https://edge.bivrotha.com";
         public string? ApiKey { get; set; }
         public string? ClientId { get; set; }
         public string? ClientSecret { get; set; }
@@ -154,9 +156,35 @@ namespace Bivrotha
 
         string? Outbox => string.IsNullOrEmpty(o.OfflineDir) ? null : System.IO.Path.Combine(o.OfflineDir!, "bivrotha-outbox.jsonl");
 
+        /// <summary>
+        /// The variables the CLI, the MCP server and every server SDK share (CLI-1): BIVROTHA_name
+        /// wins; NET_name is the deprecated pre-rename spelling. Empty counts as unset.
+        /// </summary>
+        public static string? EnvDefault(string name, Func<string, string?>? env = null)
+        {
+            env ??= Environment.GetEnvironmentVariable;
+            var keys = name == "TOKEN"
+                ? new[] { "BIVROTHA_TOKEN", "NET_TOKEN", "NET_API_TOKEN" }
+                : new[] { "BIVROTHA_" + name, "NET_" + name };
+            foreach (var k in keys)
+            {
+                var v = env(k);
+                if (!string.IsNullOrEmpty(v)) return v;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Unset ApiKey and PropertyId come from BIVROTHA_API_KEY and BIVROTHA_PROPERTY_ID.
+        /// </summary>
+        public BivrothaClient() : this(new BivrothaOptions()) { }
+
         public BivrothaClient(BivrothaOptions options)
         {
             o = options ?? throw new ArgumentNullException(nameof(options));
+            if (string.IsNullOrEmpty(o.ApiKey) && string.IsNullOrEmpty(o.ClientId))
+                o.ApiKey = EnvDefault("API_KEY");
+            if (string.IsNullOrEmpty(o.PropertyId)) o.PropertyId = EnvDefault("PROPERTY_ID");
             if (string.IsNullOrEmpty(o.ApiKey) && (string.IsNullOrEmpty(o.ClientId) || string.IsNullOrEmpty(o.ClientSecret)))
                 throw new ArgumentException("bivrotha: ApiKey or ClientId+ClientSecret required");
             baseUrl = o.BaseUrl.TrimEnd('/');

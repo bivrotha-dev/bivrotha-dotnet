@@ -5,6 +5,8 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 ## [Unreleased]
 
 ### Added
+- `BivrothaOptions` and `BivrothaClient` read `BIVROTHA_EDGE_URL`, `BIVROTHA_API_KEY` and
+  `BIVROTHA_PROPERTY_ID` when unset (`NET_*` still work); `BivrothaClient.EnvDefault(name)`.
 
 - Local flag evaluation (`FlagAsync`, `FlagDecisionAsync`, `RefreshFlagsAsync`, `Flags`; ruleset v2, ETag re-reads), `RevokeAsync`, an offline outbox (`OfflineDir`, `FlushOfflineAsync`).
 - `BivrothaException` parses the API error shape: `Code`, `Fields`, `RequestId`, `Docs`, `Retryable`. `RecommendAsync` takes every field of the one recommend body (`extra`), and `slot`/`catalog` are optional.
