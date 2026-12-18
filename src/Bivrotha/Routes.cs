@@ -15,5 +15,6 @@ namespace Bivrotha
         public const string Profile = "/v1/profiles/{subject}";
         public const string ProfileFeatures = "/v1/profiles/{subject}/features";
         public const string ProfilePreferences = "/v1/profiles/{subject}/preferences";
+        public const string VisitorTokens = "/v1/visitor-tokens";
     }
 }

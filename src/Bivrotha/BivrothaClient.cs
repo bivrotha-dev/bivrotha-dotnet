@@ -390,6 +390,20 @@ namespace Bivrotha
         }
 
         /// <summary>
+        /// Mints a visitor token (PRO-6) for the anonymous visitor this server served; the
+        /// browser sends it as X-Bivrotha-Visitor to read or change only that visitor's
+        /// profile. Returns token, header, subject and expiresAt. ttlSeconds: 60 to 2592000,
+        /// or 0 for 24h.
+        /// </summary>
+        public Task<JsonElement> VisitorTokenAsync(string subject, int ttlSeconds = 0,
+            CancellationToken ct = default)
+        {
+            var body = new Dictionary<string, object?> { ["subject"] = subject };
+            if (ttlSeconds > 0) body["ttlSeconds"] = ttlSeconds;
+            return SendAsync(HttpMethod.Post, Routes.VisitorTokens, body, null, ct);
+        }
+
+        /// <summary>
         /// The one recommend body (docs/recommendations.md). <paramref name="extra"/> carries the other fields
         /// as-is: strategy, itemId, segmentId, candidateIds, seenIds, filters, rules, fields.
         /// </summary>
