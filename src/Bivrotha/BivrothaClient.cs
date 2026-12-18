@@ -390,6 +390,29 @@ namespace Bivrotha
         }
 
         /// <summary>
+        /// Account or group profile (PRO-12). <paramref name="update"/> carries kind, traits,
+        /// members, addMembers, removeMembers (members: { subject, role }). Traits merge;
+        /// members replaces.
+        /// </summary>
+        public Task<JsonElement> SetGroupAsync(string groupId, object update,
+            CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Put, $"/v1/groups/{Uri.EscapeDataString(groupId)}", update, null,
+                ct);
+
+        /// <summary>The group rolled up from its members' consent-gated documents.</summary>
+        public Task<JsonElement> GetGroupAsync(string groupId, string? purpose = null,
+            string? after = null, int? limit = null, CancellationToken ct = default)
+        {
+            var q = new List<string>();
+            if (purpose != null) q.Add($"purpose={Uri.EscapeDataString(purpose)}");
+            if (after != null) q.Add($"after={Uri.EscapeDataString(after)}");
+            if (limit != null) q.Add($"limit={limit}");
+            var path = $"/v1/groups/{Uri.EscapeDataString(groupId)}"
+                + (q.Count > 0 ? "?" + string.Join("&", q) : "");
+            return SendAsync(HttpMethod.Get, path, null, null, ct);
+        }
+
+        /// <summary>
         /// The one recommend body (docs/recommendations.md). <paramref name="extra"/> carries the other fields
         /// as-is: strategy, itemId, segmentId, candidateIds, seenIds, filters, rules, fields.
         /// </summary>
