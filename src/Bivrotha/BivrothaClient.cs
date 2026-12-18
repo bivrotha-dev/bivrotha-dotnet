@@ -617,7 +617,9 @@ namespace Bivrotha
 
         /// <summary>
         /// The one recommend body (docs/recommendations.md). <paramref name="extra"/> carries the other fields
-        /// as-is: strategy, itemId, segmentId, candidateIds, seenIds, filters, rules, fields.
+        /// as-is: strategy, itemId, segmentId, candidateIds, candidates, seenIds, filters, rules, fields.
+        /// candidates: [{id, brand, size, category, price (number or {amount, currency})}]; the response's
+        /// "removed" lists {id, reason} for candidates left out.
         /// </summary>
         public Task<JsonElement> RecommendAsync(string? slot = null, string? catalog = null, string? subject = null,
             int limit = 0, string? purpose = null, IDictionary<string, object?>? extra = null,
