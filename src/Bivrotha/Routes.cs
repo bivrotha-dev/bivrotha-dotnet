@@ -38,6 +38,7 @@ namespace Bivrotha
         public const string EventFates = "/v1/events/fates";
         public const string Rules = "/v1/rules";
         public const string Limits = "/v1/limits";
+        public const string TraitsBatch = "/v1/traits/batch";
         public const string AliasBatch = "/v1/alias/batch";
         public const string PredictionScoresLookup = "/v1/predictions/scores/lookup";
         public const string Whoami = "/v1/whoami";
