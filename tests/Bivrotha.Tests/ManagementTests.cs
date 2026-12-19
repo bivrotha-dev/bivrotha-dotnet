@@ -35,6 +35,20 @@ public class ManagementTests
         Assert.Equal("http://app.test/api/v1/events/refunds?orgId=o1&eventId=e1", rec.Url);
     }
 
+    [Fact]
+    public async Task JobsWaitTimesOutWhileTheJobIsStillRunning()
+    {
+        var app = new App { Exchanges = JsonDocument.Parse("[{\"request\":{},\"status\":200,\"response\":{\"id\":\"j1\",\"status\":\"running\"}}]").RootElement };
+        var cl = new BivrothaClient(new BivrothaOptions
+        {
+            TokenUrl = "http://app.test/api/oauth/token", ApiKey = "k", Http = new HttpClient(app),
+        });
+        var e = await Assert.ThrowsAsync<BivrothaException>(() =>
+            cl.Jobs.WaitAsync("j1", TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(1)));
+        Assert.Equal("job_wait_timeout", e.Code);
+        Assert.Equal(0, e.Status);
+    }
+
     static string FixturePath([System.Runtime.CompilerServices.CallerFilePath] string here = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../.."));
@@ -42,9 +56,12 @@ public class ManagementTests
         return File.Exists(mirror) ? mirror : Path.Combine(root, "../conformance.json");
     }
 
-    static readonly JsonElement Cases = JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty("management").GetProperty("cases");
+    // The management cases and the jobs cases share one format.
+    static readonly List<JsonElement> Cases = new[] { "management", "jobs" }
+        .SelectMany(sec => JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty(sec).GetProperty("cases").EnumerateArray().Select(x => x.Clone()))
+        .ToList();
 
-    public static IEnumerable<object[]> Names() => Cases.EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
+    public static IEnumerable<object[]> Names() => Cases.Select(c => new object[] { c.GetProperty("name").GetString()! });
 
     // Key-order independent comparison text.
     static string Canon(JsonElement e) => e.ValueKind switch
@@ -97,7 +114,7 @@ public class ManagementTests
     [MemberData(nameof(Names))]
     public async Task Conformance(string name)
     {
-        var c = Cases.EnumerateArray().First(x => x.GetProperty("name").GetString() == name);
+        var c = Cases.First(x => x.GetProperty("name").GetString() == name);
         var app = new App { Exchanges = c.GetProperty("exchanges") };
         // ApiKey skips the OAuth exchange; the token URL only names the app host.
         var cl = new BivrothaClient(new BivrothaOptions
@@ -123,6 +140,14 @@ public class ManagementTests
                 return r;
             },
             "billing" => () => cl.BillingAsync(),
+            "tombstone.get" => () => cl.GetTombstoneAsync(call.GetProperty("subject").GetString()!),
+            "tombstone.lift" => () => cl.LiftTombstoneAsync(call.GetProperty("subject").GetString()!, call.GetProperty("reason").GetString()!),
+            "jobs.list" => () => cl.Jobs.ListAsync(Strs(call, "kind", "status", "limit", "cursor")),
+            "jobs.get" => () => cl.Jobs.GetAsync(call.GetProperty("id").GetString()!),
+            "jobs.cancel" => () => cl.Jobs.CancelAsync(call.GetProperty("id").GetString()!),
+            "jobs.wait" => () => cl.Jobs.WaitAsync(call.GetProperty("id").GetString()!,
+                call.TryGetProperty("timeoutMs", out var tm) ? TimeSpan.FromMilliseconds(tm.GetDouble()) : null,
+                call.TryGetProperty("intervalMs", out var im) ? TimeSpan.FromMilliseconds(im.GetDouble()) : null),
             "vocabulary.install" => () => cl.InstallVocabularyAsync(call.GetProperty("version").GetString()!, call.GetProperty("merge").GetBoolean()),
             var op => throw new InvalidOperationException("unknown op " + op),
         };
