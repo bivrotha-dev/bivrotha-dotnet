@@ -226,6 +226,9 @@ namespace Bivrotha
             if (string.IsNullOrEmpty(o.Org)) o.Org = EnvDefault("ORG");
             if (string.IsNullOrEmpty(o.ApiKey) && (string.IsNullOrEmpty(o.ClientId) || string.IsNullOrEmpty(o.ClientSecret)))
                 throw new ArgumentException("bivrotha: ApiKey or ClientId+ClientSecret required");
+            // Credential kind by prefix (DX-11): a server SDK takes a bvk_ secret key. Never prints the key.
+            if (!string.IsNullOrEmpty(o.ApiKey) && !o.ApiKey!.StartsWith("bvk_", StringComparison.Ordinal))
+                Console.Error.WriteLine("bivrotha: ApiKey: expected a bvk_ secret key");
             baseUrl = o.BaseUrl.TrimEnd('/');
             maxRetries = o.MaxRetries == 0 ? 3 : Math.Max(0, o.MaxRetries);
             http = o.Http ?? SharedHttp;
