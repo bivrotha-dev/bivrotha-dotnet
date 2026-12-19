@@ -37,11 +37,15 @@ namespace Bivrotha
         public const string Status = "/v1/status";
         public const string EventFates = "/v1/events/fates";
         public const string Rules = "/v1/rules";
+        public const string Limits = "/v1/limits";
         public const string AliasBatch = "/v1/alias/batch";
+        public const string PredictionScoresLookup = "/v1/predictions/scores/lookup";
         public const string Whoami = "/v1/whoami";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
         public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
         public const string ConsentChange = "/v1/consent/changes/{changeId}";
+        public const string HandoffIssue = "/v1/handoff/issue";
+        public const string HandoffRedeem = "/v1/handoff/redeem";
     }
 }
 
