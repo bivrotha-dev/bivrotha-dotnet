@@ -70,7 +70,7 @@ namespace Bivrotha
 
     /// <summary>
     /// Thrown for non-retryable (or exhausted) HTTP failures. Code, Fields, RequestId and Docs come from
-    /// the API error shape {error, message, fields:[{path, rule}], requestId, docs}.
+    /// the API error shape {error, message, fields:[{path, rule}], requestId, docs, retryable, retryAfter}.
     /// </summary>
     public class BivrothaException : Exception
     {
@@ -80,8 +80,11 @@ namespace Bivrotha
         public IReadOnlyList<FieldError> Fields { get; }
         public string? RequestId { get; }
         public string? Docs { get; }
-        /// <summary>True for 408, 429 and 5xx.</summary>
-        public bool Retryable => Status == 408 || Status == 429 || Status >= 500;
+        readonly bool? bodyRetryable;
+        /// <summary>The body's retryable when the server sent it, else true for 408, 429 and 5xx.</summary>
+        public bool Retryable => bodyRetryable ?? (Status == 408 || Status == 429 || Status >= 500);
+        /// <summary>Seconds to wait before trying again, from the body's retryAfter; 0 when it names none.</summary>
+        public int RetryAfter { get; }
 
         public BivrothaException(int status, string body) : this(status, body ?? "", Parse(body), null) { }
 
@@ -93,6 +96,15 @@ namespace Bivrotha
             Code = code ?? CodeOf(status, j);
             RequestId = Str(j, "requestId");
             Docs = Str(j, "docs");
+            if (j.ValueKind == JsonValueKind.Object)
+            {
+                if (j.TryGetProperty("retryable", out var rt) &&
+                    (rt.ValueKind == JsonValueKind.True || rt.ValueKind == JsonValueKind.False))
+                    bodyRetryable = rt.GetBoolean();
+                if (j.TryGetProperty("retryAfter", out var ra) && ra.ValueKind == JsonValueKind.Number &&
+                    ra.GetDouble() > 0)
+                    RetryAfter = (int)Math.Ceiling(ra.GetDouble());
+            }
             var fields = new List<FieldError>();
             if (j.ValueKind == JsonValueKind.Object && j.TryGetProperty("fields", out var fs) &&
                 fs.ValueKind == JsonValueKind.Array)
@@ -931,15 +943,16 @@ namespace Bivrotha
                     using var doc = JsonDocument.Parse(raw);
                     return doc.RootElement.Clone();
                 }
-                if (!(status == 429 || status >= 500) || last) throw BivrothaException.From(status, raw);
-                await Backoff(attempt, ct).ConfigureAwait(false);
+                var err = BivrothaException.From(status, raw);
+                if (!err.Retryable || last) throw err;
+                await Backoff(attempt, ct, err.RetryAfter).ConfigureAwait(false);
             }
         }
 
-        Task Backoff(int attempt, CancellationToken ct)
+        Task Backoff(int attempt, CancellationToken ct, int retryAfterSeconds = 0)
         {
             var r = rng ??= new Random(Guid.NewGuid().GetHashCode());
-            var ms = r.NextDouble() * Math.Min(5000, 100 * Math.Pow(2, attempt));
+            var ms = Math.Max(retryAfterSeconds * 1000.0, r.NextDouble() * Math.Min(5000, 100 * Math.Pow(2, attempt)));
             return (o.Sleep ?? Task.Delay)(TimeSpan.FromMilliseconds(ms), ct);
         }
 
