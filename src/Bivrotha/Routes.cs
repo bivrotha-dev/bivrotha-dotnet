@@ -32,5 +32,7 @@ namespace Bivrotha
         public const string SegmentMembership = "/v1/segments/{segment}/membership/{subject}";
         public const string Consent = "/v1/consent/{subject}";
         public const string EventFates = "/v1/events/fates";
+        public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
+        public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
     }
 }
