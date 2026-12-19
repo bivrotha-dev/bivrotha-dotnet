@@ -31,6 +31,23 @@ namespace Bivrotha
         public const string BulkImport = "/v1/import";
         public const string SegmentMembership = "/v1/segments/{segment}/membership/{subject}";
         public const string Consent = "/v1/consent/{subject}";
+        public const string Status = "/v1/status";
         public const string EventFates = "/v1/events/fates";
+    }
+}
+
+namespace Bivrotha
+{
+    /// <summary>Regional edge base URLs, by region option value.</summary>
+    public static class Regions
+    {
+        public static readonly System.Collections.Generic.IReadOnlyDictionary<string, string> All =
+            new System.Collections.Generic.Dictionary<string, string>
+            {
+                ["us"] = "https://edge.bivrotha.com",
+                ["eu"] = "https://edge-eu.bivrotha.com",
+                ["uk"] = "https://edge-uk.bivrotha.com",
+                ["apac"] = "https://edge-apac.bivrotha.com",
+            };
     }
 }
