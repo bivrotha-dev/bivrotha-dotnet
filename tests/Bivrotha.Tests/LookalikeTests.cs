@@ -45,6 +45,7 @@ public class LookalikeTests
     {
         JsonValueKind.Object => "{" + string.Join(",", e.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => JsonSerializer.Serialize(p.Name) + ":" + Canon(p.Value))) + "}",
         JsonValueKind.Array => "[" + string.Join(",", e.EnumerateArray().Select(Canon)) + "]",
+        JsonValueKind.String => JsonSerializer.Serialize(e.GetString()), // the same escaping on both sides
         _ => e.GetRawText(),
     };
 

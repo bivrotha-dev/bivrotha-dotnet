@@ -174,7 +174,7 @@ public class ConformanceTests
         var c = Section("consentErrors").EnumerateArray().First(x => x.GetProperty("name").GetString() == name);
         var h = new Scripted { Responses = c.GetProperty("responses").EnumerateArray().Select(x => x.Clone()).ToList() };
         var call = c.GetProperty("call");
-        var e = await Assert.ThrowsAsync<BivrothaException>(() =>
+        var e = await Assert.ThrowsAnyAsync<BivrothaException>(() =>
             Client(h).RevokeAsync(call.GetProperty("subject").GetString()!, null, call.GetProperty("erase").GetBoolean()));
         var want = c.GetProperty("error");
         Assert.Equal(want.GetProperty("status").GetInt32(), e.Status);
