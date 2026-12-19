@@ -31,5 +31,6 @@ namespace Bivrotha
         public const string BulkImport = "/v1/import";
         public const string SegmentMembership = "/v1/segments/{segment}/membership/{subject}";
         public const string Consent = "/v1/consent/{subject}";
+        public const string EventFates = "/v1/events/fates";
     }
 }
