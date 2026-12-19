@@ -32,6 +32,11 @@ namespace Bivrotha
         public IDictionary<string, object?>? Props { get; set; }
         public Subject? Subject { get; set; }
         public string? Purpose { get; set; }
+        /// <summary>
+        /// W3C trace context (DX-107) for this event, sent as its top-level traceparent. Wins over
+        /// <see cref="BivrothaOptions.Traceparent"/>; an invalid value is not sent (the event still is).
+        /// </summary>
+        public string? Traceparent { get; set; }
     }
 
     public sealed class BivrothaOptions
@@ -58,6 +63,12 @@ namespace Bivrotha
         public string? OfflineDir { get; set; }
         /// <summary>Sent as ?orgId on management calls, for tokens that reach several orgs; default BIVROTHA_ORG.</summary>
         public string? Org { get; set; }
+        /// <summary>
+        /// Called per event for the traceparent of the current request (read it from the incoming request's
+        /// header); used when the event has none of its own. An invalid value is not sent, and a throwing
+        /// function sends none.
+        /// </summary>
+        public Func<string?>? Traceparent { get; set; }
     }
 
     /// <summary>One invalid request field from the API error shape.</summary>
@@ -192,8 +203,10 @@ namespace Bivrotha
             ["measurement"] = "PURPOSE_MEASUREMENT", ["research"] = "PURPOSE_RESEARCH",
             ["security"] = "PURPOSE_SECURITY", ["clean_room"] = "PURPOSE_CLEAN_ROOM",
         };
-        static readonly HttpClient SharedHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        static readonly HttpClient SharedHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         static readonly Regex NonPhone = new Regex(@"[^\d+]");
+        static readonly Regex Traceparent = new Regex(@"^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}\z");
+        static readonly byte[] DnsNamespace = { 0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8 };
         [ThreadStatic] static Random? rng;
 
         readonly BivrothaOptions o;
@@ -287,8 +300,65 @@ namespace Bivrotha
             for (var i = 0; i < 6; i++) b[i] = (byte)(ms >> (8 * (5 - i)));
             b[6] = (byte)(b[6] & 0x0f | 0x70);
             b[8] = (byte)(b[8] & 0x3f | 0x80);
+            return Hyphenate(b);
+        }
+
+        static string Hyphenate(byte[] b)
+        {
             var h = string.Concat(b.Select(x => x.ToString("x2")));
             return $"{h.Substring(0, 8)}-{h.Substring(8, 4)}-{h.Substring(12, 4)}-{h.Substring(16, 4)}-{h.Substring(20)}";
+        }
+
+        // RFC 4122 name-based UUID, version 5: SHA-1 of the namespace bytes followed by the name.
+        static byte[] Uuid5(byte[] ns, string name)
+        {
+            var nm = Encoding.UTF8.GetBytes(name);
+            var buf = new byte[16 + nm.Length];
+            Buffer.BlockCopy(ns, 0, buf, 0, 16);
+            Buffer.BlockCopy(nm, 0, buf, 16, nm.Length);
+            byte[] hash;
+            using (var sha = SHA1.Create()) hash = sha.ComputeHash(buf);
+            var id = new byte[16];
+            Array.Copy(hash, id, 16);
+            id[6] = (byte)(id[6] & 0x0f | 0x50);
+            id[8] = (byte)(id[8] & 0x3f | 0x80);
+            return id;
+        }
+
+        /// <summary>
+        /// A deterministic event id (EV-18): a UUIDv5 whose namespace is UUIDv5(DNS namespace, <paramref name="ns"/>)
+        /// and whose name is <paramref name="parts"/> joined with U+001F, as UTF-8. Use the ids of the fact itself as
+        /// the parts (<c>EventIdFrom("orders", "shop-1", "o-1")</c>), so every system that reports the fact derives
+        /// the same id (the first send is accepted, the others come back duplicate). Parts must not contain U+001F.
+        /// </summary>
+        public static string EventIdFrom(string ns, params string[] parts)
+        {
+            if (string.IsNullOrEmpty(ns)) throw new ArgumentException("eventIdFrom: namespace must be a non-empty string", nameof(ns));
+            return Hyphenate(Uuid5(Uuid5(DnsNamespace, ns), string.Join("\u001f", parts ?? new string[0])));
+        }
+
+        /// <summary>
+        /// The value when it is valid W3C trace context (lowercase hex, version not ff, trace and parent ids not
+        /// all zero), else null. The edge drops an invalid traceparent with a warning, so only a valid one is sent.
+        /// </summary>
+        public static string? ValidTraceparent(string? v)
+        {
+            var m = v == null ? null : Traceparent.Match(v);
+            if (m == null || !m.Success || v!.StartsWith("ff-", StringComparison.Ordinal) ||
+                m.Groups[1].Value.Trim('0').Length == 0 || m.Groups[2].Value.Trim('0').Length == 0) return null;
+            return v;
+        }
+
+        /// <summary>The first valid traceparent of the candidates, else null.</summary>
+        public static string? PickTraceparent(params string?[] candidates) =>
+            candidates.Select(ValidTraceparent).FirstOrDefault(c => c != null);
+
+        string? TraceFor(string? perEvent)
+        {
+            string? fromOption = null;
+            try { fromOption = o.Traceparent?.Invoke(); }
+            catch (Exception) { } // a throwing option sends none
+            return PickTraceparent(perEvent, fromOption);
         }
 
         /// <summary>Returns false (nothing on the wire) when the purpose is not consented.
@@ -297,18 +367,133 @@ namespace Bivrotha
         {
             if (!Allowed(e.Purpose)) return false;
             var id = NewUuidV7();
-            await DeliverAsync(Routes.Events, Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null), id, ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Events, Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null, TraceFor(e.Traceparent)), id, ct).ConfigureAwait(false);
             return true;
         }
 
+        /// <summary>The wait option of <see cref="TrackAsync(Event, WaitOptions, CancellationToken)"/> (EV-19): timeoutMs 100 to 10000, 0 for the edge's default.</summary>
+        public static WaitOptions WaitProcessed(int timeoutMs = 0)
+        {
+            if (timeoutMs < 0) throw new ArgumentOutOfRangeException(nameof(timeoutMs));
+            return new WaitOptions(timeoutMs);
+        }
+
+        /// <summary>
+        /// Sends now (never queued offline) and waits for the event to be processed: POST /v1/events?wait=processed.
+        /// Resolves the event's fate; Reached false with a queued fate means the wait ran out, not that it failed.
+        /// null without consent (nothing sent). Keep the HttpClient timeout above the wait.
+        /// </summary>
+        public async Task<WaitedWrite?> TrackAsync(Event e, WaitOptions wait, CancellationToken ct = default)
+        {
+            if (!Allowed(e.Purpose)) return null;
+            var id = NewUuidV7();
+            var r = await SendAsync(HttpMethod.Post, Routes.Events + wait.Query,
+                Envelope(id, e.Name, e.Props, e.Subject, e.Purpose, null, TraceFor(e.Traceparent)), id, ct).ConfigureAwait(false);
+            return new WaitedWrite(Receipts.From(r));
+        }
+
         /// <summary>Sends only consented events and returns how many.</summary>
-        public async Task<int> BatchAsync(IEnumerable<Event> events, CancellationToken ct = default)
+        public async Task<int> BatchAsync(IEnumerable<Event> events, CancellationToken ct = default) =>
+            (await BatchCoreAsync(events, null, ct).ConfigureAwait(false)).Sent;
+
+        /// <summary>
+        /// Like <see cref="BatchAsync(IEnumerable{Event}, CancellationToken)"/> with <see cref="BatchOptions"/> (atomic,
+        /// defaults sent once) and the receipts back: counters, Replayed (a retry of a request that already landed),
+        /// PayloadMismatches and per-event duplicate details. null when no event was consented.
+        /// </summary>
+        public async Task<Receipts?> BatchAsync(IEnumerable<Event> events, BatchOptions options, CancellationToken ct = default)
+        {
+            var (sent, raw) = await BatchCoreAsync(events, options ?? new BatchOptions(), ct).ConfigureAwait(false);
+            return sent == 0 ? null : Receipts.From(raw);
+        }
+
+        async Task<(int Sent, JsonElement Raw)> BatchCoreAsync(IEnumerable<Event> events, BatchOptions? options, CancellationToken ct)
         {
             var items = events.Where(e => Allowed(e.Purpose))
-                .Select(e => Envelope(NewUuidV7(), e.Name, e.Props, e.Subject, e.Purpose, null)).ToList();
-            if (items.Count == 0) return 0;
-            await DeliverAsync(Routes.Batch, new Dictionary<string, object?> { ["events"] = items }, NewUuidV7(), ct).ConfigureAwait(false);
-            return items.Count;
+                .Select(e => Envelope(NewUuidV7(), e.Name, e.Props, e.Subject, e.Purpose, null, TraceFor(e.Traceparent))).ToList();
+            if (items.Count == 0) return (0, default);
+            var body = new Dictionary<string, object?> { ["events"] = items };
+            if (options?.Defaults != null) body["defaults"] = DefaultsBody(options.Defaults);
+            var raw = await DeliverAsync(Routes.Batch + (options?.Atomic == true ? "?atomic=1" : ""), body, NewUuidV7(), ct).ConfigureAwait(false);
+            return (items.Count, raw);
+        }
+
+        static Dictionary<string, object?> DefaultsBody(BatchDefaults d)
+        {
+            var w = new Dictionary<string, object?>();
+            if (d.Subject != null)
+            {
+                var s = new Dictionary<string, object?>();
+                if (!string.IsNullOrEmpty(d.Subject.AnonymousId)) s["propertyIdScoped"] = d.Subject.AnonymousId;
+                if (!string.IsNullOrEmpty(d.Subject.AccountId)) s["accountId"] = d.Subject.AccountId;
+                w["subject"] = s;
+            }
+            if (d.Purposes != null) w["purposes"] = d.Purposes.Select(p => Purposes.TryGetValue(p, out var x) ? x : p).ToList();
+            if (d.Context != null) w["context"] = d.Context;
+            if (d.SentAt != null) w["sentAt"] = d.SentAt;
+            if (d.ConsentRef != null) w["consentRef"] = d.ConsentRef;
+            if (d.Provenance != null) w["provenance"] = d.Provenance;
+            if (d.Test != null) w["test"] = d.Test;
+            return w;
+        }
+
+        static readonly System.Text.Encodings.Web.JavaScriptEncoder Relaxed = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+
+        // JSON with object keys sorted at every level, so equal values always give equal text.
+        static string Canonical(JsonElement v) =>
+            v.ValueKind == JsonValueKind.Object
+                ? "{" + string.Join(",", v.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal)
+                    .Select(p => JsonSerializer.Serialize(p.Name, new JsonSerializerOptions { Encoder = Relaxed }) + ":" + Canonical(p.Value))) + "}"
+                : v.ValueKind == JsonValueKind.Array ? "[" + string.Join(",", v.EnumerateArray().Select(Canonical)) + "]"
+                : v.ValueKind == JsonValueKind.String ? JsonSerializer.Serialize(v.GetString(), new JsonSerializerOptions { Encoder = Relaxed })
+                : v.GetRawText();
+
+        static string ImportEventId(ImportEvent e, string at)
+        {
+            var subject = new Dictionary<string, object?>();
+            if (!string.IsNullOrEmpty(e.Subject?.AccountId)) subject["accountId"] = e.Subject!.AccountId;
+            if (!string.IsNullOrEmpty(e.Subject?.AnonymousId)) subject["anonymousId"] = e.Subject!.AnonymousId;
+            return EventIdFrom("bivrotha.import", e.Name, at,
+                Canonical(JsonSerializer.SerializeToElement(subject)),
+                Canonical(JsonSerializer.SerializeToElement(e.Props ?? new Dictionary<string, object?>())));
+        }
+
+        /// <summary>
+        /// Imports historical events with their real timestamps (POST /v1/import; property secret or bearer only),
+        /// 1000 per request. A row without an EventId gets one derived from its name, time, subject and props, so
+        /// running the same file again sends the same ids and every row comes back duplicate (Replayed true). Two
+        /// rows that say exactly the same are one event: give them an EventId to keep both. The result adds up
+        /// the counters of every chunk; Skipped counts events whose purpose is not consented.
+        /// </summary>
+        public async Task<ImportResult> ImportAsync(IEnumerable<ImportEvent> events, BatchOptions? options = null,
+            CancellationToken ct = default)
+        {
+            var all = events.ToList();
+            var items = all.Where(e => Allowed(e.Purpose)).ToList();
+            var total = new ImportResult { Skipped = all.Count - items.Count };
+            var query = new List<string>();
+            if (options?.Atomic == true) query.Add("atomic=1");
+            if (!string.IsNullOrEmpty(options?.Effects)) query.Add("effects=" + Uri.EscapeDataString(options!.Effects!));
+            var path = Routes.BulkImport + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+            int chunks = 0, replayed = 0;
+            for (var i = 0; i < items.Count; i += 1000)
+            {
+                var chunk = items.Skip(i).Take(1000).Select(e =>
+                {
+                    var at = e.OccurredAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+                    return Envelope(string.IsNullOrEmpty(e.EventId) ? ImportEventId(e, at) : e.EventId!, e.Name, e.Props,
+                        e.Subject, e.Purpose, null, TraceFor(null), at);
+                }).ToList();
+                var body = new Dictionary<string, object?> { ["events"] = chunk };
+                if (options?.Defaults != null) body["defaults"] = DefaultsBody(options.Defaults);
+                var r = await DeliverAsync(path, body, NewUuidV7(), ct).ConfigureAwait(false);
+                total.Add(r);
+                total.PayloadMismatches += J.Int(r, "payloadMismatches");
+                chunks++;
+                if (J.Bool(r, "replayed") == true) replayed++;
+            }
+            total.Replayed = chunks > 0 && replayed == chunks;
+            return total;
         }
 
         /// <summary>Sends the normalised raw contact over TLS; the edge tokenises it.</summary>
@@ -323,7 +508,7 @@ namespace Bivrotha
                 if (!string.IsNullOrEmpty(n.Phone)) ids.Add(new Dictionary<string, object?> { ["kind"] = "phone", ["value"] = n.Phone });
             }
             var id = NewUuidV7();
-            await DeliverAsync(Routes.Identify, Envelope(id, "identify", traits, who, purpose, ids), id, ct).ConfigureAwait(false);
+            await DeliverAsync(Routes.Identify, Envelope(id, "identify", traits, who, purpose, ids, TraceFor(null)), id, ct).ConfigureAwait(false);
             return true;
         }
 
@@ -348,11 +533,12 @@ namespace Bivrotha
 
         // POST with retries; with OfflineDir a transient failure is kept on disk (with its idempotency
         // key, so a replay never double-counts) instead of thrown.
-        async Task DeliverAsync(string path, object body, string idem, CancellationToken ct)
+        async Task<JsonElement> DeliverAsync(string path, object body, string idem, CancellationToken ct)
         {
+            JsonElement answer;
             try
             {
-                await SendAsync(HttpMethod.Post, path, body, idem, ct).ConfigureAwait(false);
+                answer = await SendAsync(HttpMethod.Post, path, body, idem, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (Outbox != null && Transient(e) && !ct.IsCancellationRequested)
             {
@@ -360,9 +546,10 @@ namespace Bivrotha
                 await outboxLock.WaitAsync(ct).ConfigureAwait(false);
                 try { System.IO.File.AppendAllText(Outbox!, line + "\n"); }
                 finally { outboxLock.Release(); }
-                return;
+                return default; // kept for later: no receipts yet
             }
             if (Outbox != null) await FlushOfflineAsync(ct).ConfigureAwait(false);
+            return answer;
         }
 
         /// <summary>
@@ -557,6 +744,41 @@ namespace Bivrotha
             return await SendAsync(HttpMethod.Post, Routes.Alias, body, null, ct).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Joins many anonymous ids to accounts (POST /v1/alias/batch), 1000 pairs per request: longer lists are
+        /// sent in chunks and the answers joined, Index counting over the whole list. Each pair is answered on its
+        /// own, so a conflict in one never fails the others. Load the aliases first, then import the history, so
+        /// imported events land on the account profiles. With <paramref name="dryRun"/> nothing is changed and each
+        /// row says what would happen. Needs personalization consent like <see cref="AliasAsync"/>: null without it,
+        /// nothing sent.
+        /// </summary>
+        public async Task<AliasBatchResult?> AliasBatchAsync(IEnumerable<AliasPair> pairs, bool dryRun = false,
+            string? purpose = null, CancellationToken ct = default)
+        {
+            if (!Allowed(string.IsNullOrEmpty(purpose) ? "personalization" : purpose)) return null;
+            var list = pairs.ToList();
+            var outcome = new AliasBatchResult { DryRun = dryRun };
+            for (var i = 0; i < list.Count; i += 1000)
+            {
+                var body = new Dictionary<string, object?>
+                {
+                    ["pairs"] = list.Skip(i).Take(1000).Select(p =>
+                    {
+                        var w = new Dictionary<string, object?> { ["anonymousId"] = p.AnonymousId, ["accountId"] = p.AccountId };
+                        if (p.ObservedAt != null) w["observedAt"] = p.ObservedAt;
+                        return w;
+                    }).ToList(),
+                };
+                if (dryRun) body["dryRun"] = true;
+                var r = await SendAsync(HttpMethod.Post, Routes.AliasBatch, body, null, ct).ConfigureAwait(false);
+                if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("results", out var rows) && rows.ValueKind == JsonValueKind.Array)
+                    outcome.Results.AddRange(rows.EnumerateArray().Select(x => AliasBatchRow.From(x, i)));
+                if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("counts", out var counts) && counts.ValueKind == JsonValueKind.Object)
+                    foreach (var k in outcome.Counts.Keys.ToList()) outcome.Counts[k] += J.Int(counts, k);
+            }
+            return outcome;
+        }
+
         /// <summary>Did it arrive: {"event": {"id", "status", "reason", ...}}.</summary>
         public Task<JsonElement> EventFateAsync(string eventId, CancellationToken ct = default) =>
             SendAsync(HttpMethod.Get, Routes.EventFate.Replace("{id}", Uri.EscapeDataString(eventId)),
@@ -747,7 +969,7 @@ namespace Bivrotha
         }
 
         // Proto-JSON event.v1.Envelope. The subject carries the anonymous id and/or the account id; with neither it is empty.
-        static Dictionary<string, object?> Envelope(string id, string name, IDictionary<string, object?>? props, Subject? who, string? purpose, List<object>? ids)
+        static Dictionary<string, object?> Envelope(string id, string name, IDictionary<string, object?>? props, Subject? who, string? purpose, List<object>? ids, string? traceparent = null, string? occurredAt = null)
         {
             purpose = string.IsNullOrEmpty(purpose) ? DefaultPurpose : purpose!;
             if (Purposes.TryGetValue(purpose, out var p)) purpose = p;
@@ -760,11 +982,12 @@ namespace Bivrotha
             var env = new Dictionary<string, object?>
             {
                 ["eventId"] = id, ["eventName"] = name, ["schemaVersion"] = 1,
-                ["occurredAt"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+                ["occurredAt"] = occurredAt ?? DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
                 ["subject"] = subject, ["purposes"] = new[] { purpose },
                 ["provenance"] = new Dictionary<string, object?> { ["sdk"] = Sdk, ["sdkVersion"] = SdkVersion },
             };
             if (props != null && props.Count > 0) env["attributes"] = props;
+            if (traceparent != null) env["traceparent"] = traceparent;
             return env;
         }
 

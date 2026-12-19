@@ -13,9 +13,24 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 - `GetTombstoneAsync(subject)` and `LiftTombstoneAsync(subject, reason)`.
 - `BivrothaException.RetryAfter`: the Retry-After seconds of a 429. `erase_rate_limited` (the key's
   hourly cap on erasures) is thrown at once and is not `Retryable`.
+- `AliasBatchAsync(pairs, dryRun)` (`POST /v1/alias/batch`): 1000 pairs per request, a typed row per pair
+  (`Status`, `ProfileId`, `Error`), `Counts`, `ObservedAt` per pair; needs personalization consent like
+  `AliasAsync` (null, nothing sent, without it).
+- `BivrothaClient.EventIdFrom(namespace, parts)`: the deterministic UUIDv5 event id (EV-18), the same in every SDK.
+- Receipts: `BatchAsync(events, BatchOptions)` returns typed `Receipts` (`Replayed`, `PayloadMismatches`, per event
+  `PayloadMatches`, `DuplicateOf`, `FirstReceivedAt`), and the new `ImportAsync` (`POST /v1/import`, rows without an
+  `EventId` get a derived one) returns `ImportResult` with `Replayed` and `PayloadMismatches`. `BatchAsync(events)` still returns the count.
+- `TrackAsync(event, BivrothaClient.WaitProcessed(timeoutMs))`: `?wait=processed`, resolves a `WaitedWrite` with
+  `Reached`, `WaitedMs` and the event's `Fate`.
+- `BatchOptions.Defaults` (`BatchDefaults`): fields the events of a batch or import share, sent once in `defaults`;
+  `BatchOptions.Atomic` (`?atomic=1`) and `BatchOptions.Effects` (import).
+- W3C trace context (DX-107): `Event.Traceparent` and `BivrothaOptions.Traceparent` (a function, e.g. the incoming
+  request's header) are sent as the event's `traceparent` when valid (`BivrothaClient.ValidTraceparent`); an invalid
+  value is dropped, the event is still sent.
 
 ### Changed
 
+- The default `HttpClient` timeout is 15 s (was 10 s), so a wait of up to 10 s fits.
 - Warns once when the `ApiKey` does not start with `bvk_` (`expected a bvk_ secret key`). The key is never printed.
 - A server event with only an account id sends `subject {accountId}` and no `propertyIdScoped`; the
   event id never stands in for a subject.
