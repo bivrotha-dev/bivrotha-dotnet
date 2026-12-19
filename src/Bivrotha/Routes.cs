@@ -39,6 +39,7 @@ namespace Bivrotha
         public const string Whoami = "/v1/whoami";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
         public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
+        public const string ConsentChange = "/v1/consent/changes/{changeId}";
     }
 }
 
