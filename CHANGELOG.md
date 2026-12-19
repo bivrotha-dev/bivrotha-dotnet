@@ -63,7 +63,6 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 - `BivrothaOptions` and `BivrothaClient` read `BIVROTHA_EDGE_URL`, `BIVROTHA_API_KEY` and
   `BIVROTHA_PROPERTY_ID` when unset (`NET_*` still work); `BivrothaClient.EnvDefault(name)`.
-
 - `ProfileAsync` (include, keys, explain), `Get/Set/ClearPreferencesAsync`, `AliasAsync`
   (merge result), `EventFateAsync`, `RecentEventsAsync`, `ChangesAsync` and `ChangeStreamAsync`.
 - `FeaturesAsync` sends `keys=`; routes come from the generated `Routes` class.
