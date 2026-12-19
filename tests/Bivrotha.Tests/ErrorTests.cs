@@ -18,6 +18,16 @@ public class ErrorTests
     }
 
     [Fact]
+    public void EraseRateLimitedIsNotRetryableAndCarriesRetryAfter()
+    {
+        var e = BivrothaException.From(429, "{\"error\":\"erase_rate_limited\"}", 1800);
+        Assert.Equal("erase_rate_limited", e.Code);
+        Assert.Equal(1800, e.RetryAfter);
+        Assert.False(e.Retryable);
+        Assert.True(BivrothaException.From(429, "{}", 5).Retryable);
+    }
+
+    [Fact]
     public void NonJsonBody()
     {
         var e = new BivrothaException(503, "down");
