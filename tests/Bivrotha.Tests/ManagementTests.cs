@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Bivrotha;
+using Xunit;
+
+// The management section of sdk/conformance.json against a recording app host.
+public class ManagementTests
+{
+    static string FixturePath([System.Runtime.CompilerServices.CallerFilePath] string here = "")
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../.."));
+        var mirror = Path.Combine(root, "testdata/conformance.json");
+        return File.Exists(mirror) ? mirror : Path.Combine(root, "../conformance.json");
+    }
+
+    static readonly JsonElement Cases = JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty("management").GetProperty("cases");
+
+    public static IEnumerable<object[]> Names() => Cases.EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
+
+    // Key-order independent comparison text.
+    static string Canon(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Object => "{" + string.Join(",", e.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => JsonSerializer.Serialize(p.Name) + ":" + Canon(p.Value))) + "}",
+        JsonValueKind.Array => "[" + string.Join(",", e.EnumerateArray().Select(Canon)) + "]",
+        JsonValueKind.Undefined => "null",
+        _ => e.GetRawText(),
+    };
+
+    sealed class App : HttpMessageHandler
+    {
+        public readonly List<string> Got = new();
+        public JsonElement Exchanges;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            var x = Exchanges[Math.Min(Got.Count, Exchanges.GetArrayLength() - 1)];
+            var q = new Dictionary<string, string>();
+            foreach (var kv in r.RequestUri!.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = kv.Split('=', 2);
+                q[Uri.UnescapeDataString(p[0])] = Uri.UnescapeDataString(p.Length > 1 ? p[1] : "");
+            }
+            var seen = new Dictionary<string, object?> { ["method"] = r.Method.Method, ["path"] = r.RequestUri.AbsolutePath, ["query"] = q };
+            if (r.Content != null) seen["body"] = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct)).RootElement;
+            Got.Add(Canon(JsonSerializer.SerializeToElement(seen)));
+            var resp = x.GetProperty("response");
+            return new HttpResponseMessage((System.Net.HttpStatusCode)x.GetProperty("status").GetInt32())
+            {
+                Content = new StringContent(resp.ValueKind == JsonValueKind.Null ? "" : resp.GetRawText(), Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    static Dictionary<string, string?> Strs(JsonElement call, params string[] keys) =>
+        keys.Where(k => call.TryGetProperty(k, out _)).ToDictionary(k => k, k =>
+        {
+            var v = call.GetProperty(k);
+            return (string?)(v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText());
+        });
+
+    static async Task<JsonElement> Collect(IAsyncEnumerable<JsonElement> items)
+    {
+        var all = new List<JsonElement>();
+        await foreach (var it in items) all.Add(it);
+        return JsonSerializer.SerializeToElement(all);
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task Conformance(string name)
+    {
+        var c = Cases.EnumerateArray().First(x => x.GetProperty("name").GetString() == name);
+        var app = new App { Exchanges = c.GetProperty("exchanges") };
+        // ApiKey skips the OAuth exchange; the token URL only names the app host.
+        var cl = new BivrothaClient(new BivrothaOptions
+        {
+            BaseUrl = "http://edge.test", TokenUrl = "http://app.test/api/oauth/token", ApiKey = "k",
+            Http = new HttpClient(app), Sleep = (_, _) => Task.CompletedTask,
+        });
+        var call = c.GetProperty("call");
+        var key = call.TryGetProperty("key", out var k) ? k.GetString()! : "";
+        Func<Task<JsonElement>> run = call.GetProperty("op").GetString() switch
+        {
+            "aspects.list" => () => cl.Aspects.ListAsync(Strs(call, "search", "domain", "sensitivity", "limit", "cursor")),
+            "aspects.all" => () => Collect(cl.Aspects.AllAsync(Strs(call, "search", "domain", "sensitivity", "limit"))),
+            "aspects.get" => () => cl.Aspects.GetAsync(key, call.TryGetProperty("depth", out var d) ? d.GetInt32() : null),
+            "aspects.setOverride" => () => cl.Aspects.SetOverrideAsync(key, call.GetProperty("override")),
+            "aspects.clearOverride" => async () => { await cl.Aspects.ClearOverrideAsync(key); return default; },
+            "paginate" => async () =>
+            {
+                var q = call.GetProperty("query").EnumerateObject().ToDictionary(p => p.Name, p => (string?)p.Value.GetString());
+                var before = q.ToList();
+                var r = await Collect(cl.PaginateAsync(call.GetProperty("path").GetString()!, q));
+                Assert.Equal(before, q.ToList()); // the caller's query is never changed
+                return r;
+            },
+            "billing" => () => cl.BillingAsync(),
+            "vocabulary.install" => () => cl.InstallVocabularyAsync(call.GetProperty("version").GetString()!, call.GetProperty("merge").GetBoolean()),
+            var op => throw new InvalidOperationException("unknown op " + op),
+        };
+        if (c.TryGetProperty("error", out var want))
+        {
+            var e = await Assert.ThrowsAnyAsync<BivrothaException>(run);
+            Assert.Equal(want.GetProperty("status").GetInt32(), e.Status);
+            Assert.Equal(want.GetProperty("code").GetString(), e.Code);
+            if (want.TryGetProperty("requiredPlan", out var plan))
+            {
+                var pe = Assert.IsType<PlanUpgradeRequiredException>(e);
+                Assert.Equal(plan.GetString(), pe.RequiredPlan);
+                Assert.Equal(want.GetProperty("feature").GetString(), pe.Feature);
+            }
+            if (e.Code == "invalid_cursor") Assert.IsType<InvalidCursorException>(e);
+        }
+        else Assert.Equal(Canon(c.GetProperty("result")), Canon(await run()));
+        var wantReqs = c.GetProperty("exchanges").EnumerateArray().Select(x =>
+        {
+            var r = x.GetProperty("request").EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            r.TryAdd("query", new Dictionary<string, string>());
+            return Canon(JsonSerializer.SerializeToElement(r));
+        });
+        Assert.Equal(wantReqs, app.Got);
+    }
+}

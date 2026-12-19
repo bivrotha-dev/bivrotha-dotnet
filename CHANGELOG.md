@@ -2,10 +2,18 @@
 
 All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semver](https://semver.org/) (see STABILITY.md).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-18
 
 ### Added
 
+- Aspects (management API): `Aspects.ListAsync`, `Aspects.AllAsync` (lazy `IAsyncEnumerable`),
+  `Aspects.GetAsync(key, depth)`, `Aspects.DomainsAsync`, `Aspects.SetOverrideAsync`, `Aspects.ClearOverrideAsync`.
+- `PaginateAsync(path, query)`: an `IAsyncEnumerable<JsonElement>` over any management list; pages are
+  fetched as you enumerate, following `nextCursor` with the caller's sort kept.
+- `BillingAsync()` (includes `devLookups {used, limit}`) and `InstallVocabularyAsync(version, merge)`.
+- Typed errors extending `BivrothaException`: `PlanUpgradeRequiredException` (402; `RequiredPlan`,
+  `Feature`), `InvalidCursorException` (code `invalid_cursor`), `ForbiddenException` (403, code kept,
+  e.g. `server_only`). `BivrothaException` is no longer `sealed`; `BivrothaException.From(status, body)` builds the typed one.
 - Lookalikes: `lookalike(context, options)` (`POST /v1/lookalike`) and `lookalikeScore(seed)`
   (`POST /v1/lookalike/score`). Answers are aggregates over at least 50 neighbours; see
   docs/lookalikes.md. Scoring a known user (`accountId`/`userId`) needs a server secret key.

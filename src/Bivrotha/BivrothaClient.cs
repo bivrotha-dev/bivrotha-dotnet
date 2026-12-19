@@ -70,7 +70,7 @@ namespace Bivrotha
     /// Thrown for non-retryable (or exhausted) HTTP failures. Code, Fields, RequestId and Docs come from
     /// the API error shape {error, message, fields:[{path, rule}], requestId, docs}.
     /// </summary>
-    public sealed class BivrothaException : Exception
+    public class BivrothaException : Exception
     {
         public int Status { get; }
         public string Body { get; }
@@ -81,14 +81,14 @@ namespace Bivrotha
         /// <summary>True for 408, 429 and 5xx.</summary>
         public bool Retryable => Status == 408 || Status == 429 || Status >= 500;
 
-        public BivrothaException(int status, string body) : this(status, body ?? "", Parse(body)) { }
+        public BivrothaException(int status, string body) : this(status, body ?? "", Parse(body), null) { }
 
-        private BivrothaException(int status, string body, JsonElement j)
-            : base($"bivrotha: http {status} {CodeOf(status, j)}: {MessageOf(status, body, j)}")
+        private protected BivrothaException(int status, string body, JsonElement j, string? code)
+            : base($"bivrotha: http {status} {code ?? CodeOf(status, j)}: {MessageOf(status, body, j)}")
         {
             Status = status;
             Body = body;
-            Code = CodeOf(status, j);
+            Code = code ?? CodeOf(status, j);
             RequestId = Str(j, "requestId");
             Docs = Str(j, "docs");
             var fields = new List<FieldError>();
@@ -99,13 +99,25 @@ namespace Bivrotha
             Fields = fields;
         }
 
+        /// <summary>The typed exception for an error response: 402 plan_upgrade_required, 400 invalid_cursor, 403.</summary>
+        public static BivrothaException From(int status, string body)
+        {
+            body ??= "";
+            var j = Parse(body);
+            if (status == 402 && Str(j, "error") == "plan_upgrade_required") return new PlanUpgradeRequiredException(status, body, j);
+            var e = new BivrothaException(status, body, j, null);
+            if (status == 400 && e.Fields.Any(f => f.Rule == "invalid_cursor")) return new InvalidCursorException(status, body, j);
+            if (status == 403) return new ForbiddenException(status, body, j);
+            return e;
+        }
+
         private static JsonElement Parse(string? body)
         {
             try { return JsonDocument.Parse(string.IsNullOrEmpty(body) ? "{}" : body).RootElement.Clone(); }
             catch (JsonException) { return default; } // not JSON: the body becomes the message
         }
 
-        private static string? Str(JsonElement j, string name) =>
+        private protected static string? Str(JsonElement j, string name) =>
             j.ValueKind == JsonValueKind.Object && j.TryGetProperty(name, out var v) &&
             v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
 
@@ -114,6 +126,30 @@ namespace Bivrotha
 
         private static string MessageOf(int status, string body, JsonElement j) =>
             Str(j, "message") ?? (body.Length > 0 ? body.Substring(0, Math.Min(body.Length, 500)) : CodeOf(status, j));
+    }
+
+    /// <summary>402 plan_upgrade_required: the feature needs <see cref="RequiredPlan"/>.</summary>
+    public sealed class PlanUpgradeRequiredException : BivrothaException
+    {
+        public string? RequiredPlan { get; }
+        public string? Feature { get; }
+        internal PlanUpgradeRequiredException(int status, string body, JsonElement j) : base(status, body, j, null)
+        {
+            RequiredPlan = Str(j, "requiredPlan");
+            Feature = Str(j, "feature");
+        }
+    }
+
+    /// <summary>400 whose fields carry rule invalid_cursor: restart the list without a cursor. Code "invalid_cursor".</summary>
+    public sealed class InvalidCursorException : BivrothaException
+    {
+        internal InvalidCursorException(int status, string body, JsonElement j) : base(status, body, j, "invalid_cursor") { }
+    }
+
+    /// <summary>403; Code keeps the API code, e.g. "server_only", "forbidden".</summary>
+    public sealed class ForbiddenException : BivrothaException
+    {
+        internal ForbiddenException(int status, string body, JsonElement j) : base(status, body, j, null) { }
     }
 
     public sealed class BivrothaClient
@@ -345,7 +381,7 @@ namespace Bivrotha
                 flags = new FlagCache { Flags = cur.Flags, Env = cur.Env, Etag = cur.Etag, At = DateTimeOffset.UtcNow };
                 return;
             }
-            if ((int)res.StatusCode >= 300) throw new BivrothaException((int)res.StatusCode, raw);
+            if ((int)res.StatusCode >= 300) throw BivrothaException.From((int)res.StatusCode, raw);
             using var doc = JsonDocument.Parse(raw);
             var next = new FlagCache { Etag = res.Headers.ETag?.ToString() ?? "", At = DateTimeOffset.UtcNow };
             if (doc.RootElement.TryGetProperty("environment", out var env) && env.ValueKind == JsonValueKind.String)
@@ -531,7 +567,7 @@ namespace Bivrotha
                         .ConfigureAwait(false);
                     var code = (int)res.StatusCode;
                     if (code >= 400 && code < 500 && code != 429)
-                        throw new BivrothaException(code,
+                        throw BivrothaException.From(code,
                             await res.Content.ReadAsStringAsync().ConfigureAwait(false));
                     if (code == 200)
                     {
@@ -706,6 +742,76 @@ namespace Bivrotha
             return qs.Length == 0 ? url : url + "?" + qs;
         }
 
+        /// <summary>
+        /// Every item of a management list (GET <paramref name="path"/>, e.g. "/audiences"), fetched page by
+        /// page as you enumerate. <paramref name="query"/> (sort, limit, search, filter[f]) is copied, never
+        /// changed; the cursor follows nextCursor until it is null. Items come from items|rows|members|nodes.
+        /// </summary>
+        public async IAsyncEnumerable<JsonElement> PaginateAsync(string path, IDictionary<string, string?>? query = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            var q = query == null ? new Dictionary<string, string?>() : new Dictionary<string, string?>(query);
+            while (true)
+            {
+                var page = await SendAsync(HttpMethod.Get, Mgmt(path, q), null, null, ct).ConfigureAwait(false);
+                if (page.ValueKind != JsonValueKind.Object) yield break;
+                foreach (var k in new[] { "items", "rows", "members", "nodes" })
+                    if (page.TryGetProperty(k, out var items) && items.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var it in items.EnumerateArray()) yield return it;
+                        break;
+                    }
+                if (!page.TryGetProperty("nextCursor", out var next) || next.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrEmpty(next.GetString())) yield break;
+                q["cursor"] = next.GetString();
+            }
+        }
+
+        /// <summary>The aspect catalogue: the standard vocabulary plus your org's overrides.</summary>
+        public AspectsApi Aspects => aspects ??= new AspectsApi(this);
+        AspectsApi? aspects;
+
+        public sealed class AspectsApi
+        {
+            readonly BivrothaClient c;
+            internal AspectsApi(BivrothaClient c) { this.c = c; }
+
+            /// <summary>One page: {items, total, nextCursor}. Query keys: search, domain, sensitivity, cursor, limit.</summary>
+            public Task<JsonElement> ListAsync(IDictionary<string, string?>? query = null, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Get, c.Mgmt("/aspects", query), null, null, ct);
+
+            /// <summary>Every aspect matching the query, paged lazily.</summary>
+            public IAsyncEnumerable<JsonElement> AllAsync(IDictionary<string, string?>? query = null, CancellationToken ct = default) =>
+                c.PaginateAsync("/aspects", query, ct);
+
+            /// <summary>One aspect with relations and graph; depth 1 or 2.</summary>
+            public Task<JsonElement> GetAsync(string key, int? depth = null, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Get, c.Mgmt("/aspects/" + Uri.EscapeDataString(key),
+                    depth == null ? null : new Dictionary<string, string?> { ["depth"] = depth.ToString() }), null, null, ct);
+
+            public Task<JsonElement> DomainsAsync(CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Get, c.Mgmt("/aspects/domains"), null, null, ct);
+
+            /// <summary>{disabled?, label?, purposes?, explicitConsent?}; a null value resets that field.</summary>
+            public Task<JsonElement> SetOverrideAsync(string key, object @override, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Put, c.Mgmt("/aspects/" + Uri.EscapeDataString(key) + "/override"), @override, null, ct);
+
+            public Task ClearOverrideAsync(string key, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Delete, c.Mgmt("/aspects/" + Uri.EscapeDataString(key) + "/override"), null, null, ct);
+        }
+
+        /// <summary>GET /billing: plan, period, usage and devLookups {used, limit}.</summary>
+        public Task<JsonElement> BillingAsync(CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Mgmt("/billing"), null, null, ct);
+
+        /// <summary>POST /schemas/vocabulary: {vocabulary, events:[{eventName, status, error?}]}; merge adds missing optional fields.</summary>
+        public Task<JsonElement> InstallVocabularyAsync(string version = "v1", bool merge = false, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Post, Mgmt("/schemas/vocabulary", new Dictionary<string, string?>
+            {
+                ["version"] = string.IsNullOrEmpty(version) ? "v1" : version,
+                ["merge"] = merge ? "true" : null,
+            }), null, null, ct);
+
         /// <summary>DELETE /events by subject, event id or time range; dryRun counts without deleting.</summary>
         public Task<JsonElement> DeleteEventsAsync(string? subject = null, string? eventId = null, string? from = null,
             string? to = null, string? eventName = null, bool dryRun = false, CancellationToken ct = default)
@@ -821,7 +927,7 @@ namespace Bivrotha
                     using var doc = JsonDocument.Parse(raw);
                     return doc.RootElement.Clone();
                 }
-                if (!(status == 429 || status >= 500) || last) throw new BivrothaException(status, raw);
+                if (!(status == 429 || status >= 500) || last) throw BivrothaException.From(status, raw);
                 await Backoff(attempt, ct).ConfigureAwait(false);
             }
         }
