@@ -43,6 +43,7 @@ namespace Bivrotha
         public const string Whoami = "/v1/whoami";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
         public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
+        public const string ImportStatus = "/v1/import/status";
         public const string ConsentChange = "/v1/consent/changes/{changeId}";
         public const string HandoffIssue = "/v1/handoff/issue";
         public const string HandoffRedeem = "/v1/handoff/redeem";
