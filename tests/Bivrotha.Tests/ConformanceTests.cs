@@ -133,6 +133,76 @@ public class ConformanceTests
             Assert.Equal(be.EnumerateArray().Select(x => x.GetString()), got[0].Body.GetProperty("events").EnumerateArray().Select(x => Str(x, "eventName")));
     }
 
+    static JsonElement Section(string name) =>
+        JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty(name).GetProperty("cases").Clone();
+
+    public static IEnumerable<object[]> ConsentErrorNames() => Section("consentErrors").EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
+    public static IEnumerable<object[]> ConsentGetNames() => Section("consentGet").EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
+
+    // Fake edge for the consent sections: answers `responses` ({status, headers?, body}) in order.
+    sealed class Scripted : HttpMessageHandler
+    {
+        public readonly List<(string Method, string Path, JsonElement Body)> Got = new();
+        public List<JsonElement> Responses = new();
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            var b = r.Content == null ? "" : await r.Content.ReadAsStringAsync(ct);
+            // the raw path: the Uri keeps %3A as written
+            var raw = r.RequestUri!.OriginalString;
+            raw = raw.Substring(raw.IndexOf('/', raw.IndexOf("//", StringComparison.Ordinal) + 2));
+            Got.Add((r.Method.Method, raw, b == "" ? default : JsonDocument.Parse(b).RootElement.Clone()));
+            var x = Responses[Math.Min(Got.Count, Responses.Count) - 1];
+            var res = new HttpResponseMessage((HttpStatusCode)x.GetProperty("status").GetInt32())
+            {
+                Content = new StringContent(x.GetProperty("body").GetRawText(), System.Text.Encoding.UTF8, "application/json"),
+            };
+            if (x.TryGetProperty("headers", out var hs))
+                foreach (var h in hs.EnumerateObject()) res.Headers.TryAddWithoutValidation(h.Name, h.Value.GetString());
+            return res;
+        }
+    }
+
+    static BivrothaClient Client(Scripted h) => new BivrothaClient(new BivrothaOptions
+    {
+        BaseUrl = "http://edge.test", ApiKey = "k", Http = new HttpClient(h), Sleep = (_, _) => Task.CompletedTask,
+    });
+
+    [Theory]
+    [MemberData(nameof(ConsentErrorNames))]
+    public async Task ConsentErrors(string name)
+    {
+        var c = Section("consentErrors").EnumerateArray().First(x => x.GetProperty("name").GetString() == name);
+        var h = new Scripted { Responses = c.GetProperty("responses").EnumerateArray().Select(x => x.Clone()).ToList() };
+        var call = c.GetProperty("call");
+        var e = await Assert.ThrowsAsync<BivrothaException>(() =>
+            Client(h).RevokeAsync(call.GetProperty("subject").GetString()!, null, call.GetProperty("erase").GetBoolean()));
+        var want = c.GetProperty("error");
+        Assert.Equal(want.GetProperty("status").GetInt32(), e.Status);
+        Assert.Equal(want.GetProperty("code").GetString(), e.Code);
+        if (want.TryGetProperty("message", out var m)) Assert.EndsWith(m.GetString()!, e.Message);
+        if (want.TryGetProperty("retryAfter", out var ra)) Assert.Equal(ra.GetInt32(), e.RetryAfter);
+        Assert.Equal(c.GetProperty("requests").GetInt32(), h.Got.Count);
+        var req = c.GetProperty("request");
+        Assert.Equal(req.GetProperty("method").GetString(), h.Got[0].Method);
+        Assert.Equal(req.GetProperty("path").GetString(), h.Got[0].Path);
+        Assert.True(Subset(req.GetProperty("body"), h.Got[0].Body), h.Got[0].Body.GetRawText());
+    }
+
+    [Theory]
+    [MemberData(nameof(ConsentGetNames))]
+    public async Task ConsentGet(string name)
+    {
+        var c = Section("consentGet").EnumerateArray().First(x => x.GetProperty("name").GetString() == name);
+        var h = new Scripted
+        {
+            Responses = new List<JsonElement> { JsonDocument.Parse($"{{\"status\":{c.GetProperty("status").GetInt32()},\"body\":{c.GetProperty("response").GetRawText()}}}").RootElement.Clone() },
+        };
+        var got = await Client(h).GetConsentAsync(c.GetProperty("call").GetProperty("subject").GetString()!);
+        Assert.Equal(c.GetProperty("request").GetProperty("method").GetString(), h.Got.Single().Method);
+        Assert.Equal(c.GetProperty("request").GetProperty("path").GetString(), h.Got.Single().Path);
+        Assert.True(Subset(c.GetProperty("result"), got) && Subset(got, c.GetProperty("result")), got.GetRawText());
+    }
+
     [Fact]
     public async Task PropertySecretUsesHeaders()
     {

@@ -80,8 +80,13 @@ namespace Bivrotha
         public IReadOnlyList<FieldError> Fields { get; }
         public string? RequestId { get; }
         public string? Docs { get; }
-        /// <summary>True for 408, 429 and 5xx.</summary>
-        public bool Retryable => Status == 408 || Status == 429 || Status >= 500;
+        /// <summary>Seconds the server asked us to wait (Retry-After) on a 429, else null.</summary>
+        public int? RetryAfter { get; internal set; }
+        /// <summary>
+        /// True for 408, 429 and 5xx. Not "erase_rate_limited": that 429 is the key's hourly cap on erasures,
+        /// so it is thrown at once with <see cref="RetryAfter"/> set.
+        /// </summary>
+        public bool Retryable => Code != "erase_rate_limited" && (Status == 408 || Status == 429 || Status >= 500);
 
         public BivrothaException(int status, string body) : this(status, body ?? "", Parse(body), null) { }
 
@@ -102,9 +107,19 @@ namespace Bivrotha
         }
 
         /// <summary>The typed exception for an error response: 402 plan_upgrade_required, 400 invalid_cursor, 403.</summary>
-        public static BivrothaException From(int status, string body)
+        public static BivrothaException From(int status, string body, int? retryAfter = null)
         {
-            body ??= "";
+            var e = Typed(status, body ?? "");
+            e.RetryAfter = retryAfter;
+            return e;
+        }
+
+        /// <summary>An error the SDK raises itself (for example job_wait_timeout, status 0).</summary>
+        internal static BivrothaException Coded(int status, string code, string message) =>
+            new BivrothaException(status, message, default, code);
+
+        private static BivrothaException Typed(int status, string body)
+        {
             var j = Parse(body);
             if (status == 402 && Str(j, "error") == "plan_upgrade_required") return new PlanUpgradeRequiredException(status, body, j);
             var e = new BivrothaException(status, body, j, null);
@@ -311,6 +326,10 @@ namespace Bivrotha
             if (erase) body["erase"] = true;
             return SendAsync(HttpMethod.Post, Routes.ConsentRevoke, body, NewUuidV7(), ct);
         }
+
+        /// <summary>Stored consent of the person the subject belongs to: GET /v1/consent/{subject} (all linked ids).</summary>
+        public Task<JsonElement> GetConsentAsync(string subject, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Routes.Consent.Replace("{subject}", Uri.EscapeDataString(subject)), null, null, ct);
 
         static bool Transient(Exception e) => !(e is BivrothaException b) || b.Retryable;
 
@@ -714,14 +733,15 @@ namespace Bivrotha
             return body;
         }
 
-        // Proto-JSON event.v1.Envelope. The scoped id falls back to anonymous/account id, then the event id.
+        // Proto-JSON event.v1.Envelope. The subject carries the anonymous id and/or the account id; with neither it is empty.
         static Dictionary<string, object?> Envelope(string id, string name, IDictionary<string, object?>? props, Subject? who, string? purpose, List<object>? ids)
         {
             purpose = string.IsNullOrEmpty(purpose) ? DefaultPurpose : purpose!;
             if (Purposes.TryGetValue(purpose, out var p)) purpose = p;
             var subject = new Dictionary<string, object?>();
-            var scoped = !string.IsNullOrEmpty(who?.AnonymousId) ? who!.AnonymousId : !string.IsNullOrEmpty(who?.AccountId) ? who!.AccountId : id;
-            subject["propertyIdScoped"] = scoped;
+            // The anonymous id only when there is one: with an account id alone the edge stores the event
+            // under the account, and an event id must never stand in for a subject.
+            if (!string.IsNullOrEmpty(who?.AnonymousId)) subject["propertyIdScoped"] = who!.AnonymousId;
             if (!string.IsNullOrEmpty(who?.AccountId)) subject["accountId"] = who!.AccountId;
             if (ids != null && ids.Count > 0) subject["identifiers"] = ids;
             var env = new Dictionary<string, object?>
@@ -770,6 +790,57 @@ namespace Bivrotha
                 q["cursor"] = next.GetString();
             }
         }
+
+        /// <summary>Management jobs: every long-running operation of the API reports its status here.</summary>
+        public JobsApi Jobs => jobs ??= new JobsApi(this);
+        JobsApi? jobs;
+
+        public sealed class JobsApi
+        {
+            readonly BivrothaClient c;
+            internal JobsApi(BivrothaClient c) { this.c = c; }
+
+            /// <summary>One page, newest first: {items, total, nextCursor}. Query keys: kind, status, limit, cursor.</summary>
+            public Task<JsonElement> ListAsync(IDictionary<string, string?>? query = null, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Get, c.Mgmt("/jobs", query), null, null, ct);
+
+            public Task<JsonElement> GetAsync(string id, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Get, c.Mgmt("/jobs/" + Uri.EscapeDataString(id)), null, null, ct);
+
+            /// <summary>Cancels a queued or running job; 409 conflict when it has already ended.</summary>
+            public Task<JsonElement> CancelAsync(string id, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Post, c.Mgmt("/jobs/" + Uri.EscapeDataString(id) + "/cancel"), null, null, ct);
+
+            /// <summary>
+            /// Polls until the job has ended and returns it (succeeded, failed or cancelled: check status).
+            /// Throws code job_wait_timeout (status 0) after timeout (default 5 minutes); the job keeps running.
+            /// </summary>
+            public async Task<JsonElement> WaitAsync(string id, TimeSpan? timeout = null, TimeSpan? interval = null,
+                CancellationToken ct = default)
+            {
+                var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromMinutes(5));
+                var every = interval ?? TimeSpan.FromSeconds(2);
+                while (true)
+                {
+                    var job = await GetAsync(id, ct).ConfigureAwait(false);
+                    var st = job.ValueKind == JsonValueKind.Object && job.TryGetProperty("status", out var v) ? v.GetString() : null;
+                    if (st != "queued" && st != "running") return job;
+                    var left = until - DateTime.UtcNow;
+                    if (left <= TimeSpan.Zero)
+                        throw BivrothaException.Coded(0, "job_wait_timeout", $"job {id} is still {st}");
+                    await Task.Delay(every < left ? every : left, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>GET /consent/tombstones: whether the subject is erased, and whether the tombstone is still active.</summary>
+        public Task<JsonElement> GetTombstoneAsync(string subject, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Mgmt("/consent/tombstones", new Dictionary<string, string?> { ["subject"] = subject }), null, null, ct);
+
+        /// <summary>DELETE /consent/tombstones: lifts the tombstone, with the reason kept in the audit trail.</summary>
+        public Task<JsonElement> LiftTombstoneAsync(string subject, string reason, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Delete, Mgmt("/consent/tombstones", new Dictionary<string, string?> { ["subject"] = subject }),
+                new Dictionary<string, object?> { ["reason"] = reason }, null, ct);
 
         /// <summary>The aspect catalogue: the standard vocabulary plus your org's overrides.</summary>
         public AspectsApi Aspects => aspects ??= new AspectsApi(this);
@@ -920,9 +991,10 @@ namespace Bivrotha
                 var last = attempt >= maxRetries;
                 int status;
                 string raw;
+                int? retryAfter;
                 try
                 {
-                    (status, raw) = await OnceAsync(method, path, payload, idem, ct).ConfigureAwait(false);
+                    (status, raw, retryAfter) = await OnceAsync(method, path, payload, idem, ct).ConfigureAwait(false);
                 }
                 catch (Exception) when (!last && !ct.IsCancellationRequested) { await Backoff(attempt, ct).ConfigureAwait(false); continue; }
                 if (status < 300)
@@ -931,7 +1003,9 @@ namespace Bivrotha
                     using var doc = JsonDocument.Parse(raw);
                     return doc.RootElement.Clone();
                 }
-                if (!(status == 429 || status >= 500) || last) throw BivrothaException.From(status, raw);
+                var err = BivrothaException.From(status, raw, retryAfter);
+                // The hourly erase cap's Retry-After can be most of an hour: never retried.
+                if (!(status == 429 || status >= 500) || !err.Retryable || last) throw err;
                 await Backoff(attempt, ct).ConfigureAwait(false);
             }
         }
@@ -953,14 +1027,16 @@ namespace Bivrotha
             else req.Headers.TryAddWithoutValidation("authorization", "Bearer " + await TokenAsync(ct).ConfigureAwait(false));
         }
 
-        async Task<(int, string)> OnceAsync(HttpMethod method, string path, string? payload, string? idem, CancellationToken ct)
+        async Task<(int, string, int?)> OnceAsync(HttpMethod method, string path, string? payload, string? idem, CancellationToken ct)
         {
             using var req = new HttpRequestMessage(method, path.StartsWith("http://") || path.StartsWith("https://") ? path : baseUrl + path);
             await AuthorizeAsync(req, ct).ConfigureAwait(false);
             if (payload != null) req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
             if (idem != null) req.Headers.TryAddWithoutValidation("idempotency-key", idem);
             using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
-            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+            var wait = res.Headers.RetryAfter?.Delta;
+            return ((int)res.StatusCode, await res.Content.ReadAsStringAsync().ConfigureAwait(false),
+                wait.HasValue ? (int?)(int)wait.Value.TotalSeconds : null);
         }
     }
 }
