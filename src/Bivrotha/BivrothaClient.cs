@@ -56,6 +56,8 @@ namespace Bivrotha
         public string? Environment { get; set; }
         /// <summary>Keeps sends that fail transiently in an outbox file here, replayed in order.</summary>
         public string? OfflineDir { get; set; }
+        /// <summary>Sent as ?orgId on management calls, for tokens that reach several orgs; default BIVROTHA_ORG.</summary>
+        public string? Org { get; set; }
     }
 
     /// <summary>One invalid request field from the API error shape.</summary>
@@ -157,7 +159,7 @@ namespace Bivrotha
         public const string DefaultPurpose = "analytics";
         /// <summary>Client credentials are exchanged at the management app, not the edge (C7).</summary>
         public const string DefaultTokenUrl = "https://app.bivrotha.com/api/oauth/token";
-        const string Sdk = "bivrotha-dotnet", SdkVersion = "0.4.0";
+        const string Sdk = "bivrotha-dotnet", SdkVersion = "0.4.1";
         static readonly Dictionary<string, string> Purposes = new Dictionary<string, string>
         {
             ["personalization"] = "PURPOSE_PERSONALIZATION", ["analytics"] = "PURPOSE_ANALYTICS",
@@ -221,6 +223,7 @@ namespace Bivrotha
             if (string.IsNullOrEmpty(o.ApiKey) && string.IsNullOrEmpty(o.ClientId))
                 o.ApiKey = EnvDefault("API_KEY");
             if (string.IsNullOrEmpty(o.PropertyId)) o.PropertyId = EnvDefault("PROPERTY_ID");
+            if (string.IsNullOrEmpty(o.Org)) o.Org = EnvDefault("ORG");
             if (string.IsNullOrEmpty(o.ApiKey) && (string.IsNullOrEmpty(o.ClientId) || string.IsNullOrEmpty(o.ClientSecret)))
                 throw new ArgumentException("bivrotha: ApiKey or ClientId+ClientSecret required");
             baseUrl = o.BaseUrl.TrimEnd('/');
@@ -737,7 +740,8 @@ namespace Bivrotha
         {
             var i = o.TokenUrl.IndexOf("/api/oauth/token", StringComparison.Ordinal);
             var url = (i >= 0 ? o.TokenUrl.Substring(0, i) : o.TokenUrl).TrimEnd('/') + "/api/v1" + path;
-            var qs = q == null ? "" : string.Join("&", q.Where(kv => !string.IsNullOrEmpty(kv.Value))
+            var all = new[] { new KeyValuePair<string, string?>("orgId", o.Org) }.Concat(q ?? new Dictionary<string, string?>()); // orgId first, like the py SDK
+            var qs = string.Join("&", all.Where(kv => !string.IsNullOrEmpty(kv.Value))
                 .Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
             return qs.Length == 0 ? url : url + "?" + qs;
         }
@@ -851,7 +855,7 @@ namespace Bivrotha
             var url = Mgmt("/catalogs/items");
             string? rid = null;
             if (mode == "replace" && items.Count > 1000)
-                rid = (await SendAsync(HttpMethod.Post, url + "/replace", new Dictionary<string, object?> { ["catalog"] = catalog },
+                rid = (await SendAsync(HttpMethod.Post, Mgmt("/catalogs/items/replace"), new Dictionary<string, object?> { ["catalog"] = catalog },
                     NewUuidV7(), ct).ConfigureAwait(false)).GetProperty("replaceId").GetString();
             long upserted = 0;
             long? deleted = null;
@@ -872,14 +876,14 @@ namespace Bivrotha
                     }
                 }
                 if (rid != null)
-                    deleted = (await SendAsync(HttpMethod.Post, url + "/replace/commit",
+                    deleted = (await SendAsync(HttpMethod.Post, Mgmt("/catalogs/items/replace/commit"),
                         new Dictionary<string, object?> { ["catalog"] = catalog, ["replaceId"] = rid }, NewUuidV7(), ct)
                         .ConfigureAwait(false)).GetProperty("deleted").GetInt64();
             }
             catch
             {
                 if (rid != null)
-                    try { await SendAsync(HttpMethod.Delete, url + "/replace?replaceId=" + Uri.EscapeDataString(rid), null, null, ct).ConfigureAwait(false); }
+                    try { await SendAsync(HttpMethod.Delete, Mgmt("/catalogs/items/replace", new Dictionary<string, string?> { ["replaceId"] = rid }), null, null, ct).ConfigureAwait(false); }
                     catch { /* the session expires on its own and deletes nothing */ }
                 throw;
             }

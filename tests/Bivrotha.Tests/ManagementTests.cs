@@ -13,6 +13,28 @@ using Xunit;
 // The management section of sdk/conformance.json against a recording app host.
 public class ManagementTests
 {
+    sealed class Rec : HttpMessageHandler
+    {
+        public string? Url;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            Url = r.RequestUri!.AbsoluteUri;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") });
+        }
+    }
+
+    [Fact]
+    public async Task OrgIsSentFirstOnManagementCalls()
+    {
+        var rec = new Rec();
+        var cl = new BivrothaClient(new BivrothaOptions
+        {
+            TokenUrl = "http://app.test/api/oauth/token", ApiKey = "k", Org = "o1", Http = new HttpClient(rec),
+        });
+        await cl.RefundsAsync("e1");
+        Assert.Equal("http://app.test/api/v1/events/refunds?orgId=o1&eventId=e1", rec.Url);
+    }
+
     static string FixturePath([System.Runtime.CompilerServices.CallerFilePath] string here = "")
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../.."));
