@@ -40,7 +40,10 @@ public class FlagsTests
             var want = c.GetProperty("expect");
             Assert.Equal(want.GetProperty("variant").GetString(), d.Variant);
             Assert.Equal(want.GetProperty("exposure").GetBoolean(), d.Exposure);
-            Assert.Equal(want.GetProperty("value").GetRawText(), d.Value.GetRawText());
+            // semantic compare: the vectors file is indented, the SDK serializes compactly
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+                System.Text.Json.Nodes.JsonNode.Parse(want.GetProperty("value").GetRawText()),
+                System.Text.Json.Nodes.JsonNode.Parse(d.Value.GetRawText())), $"value for {c.GetProperty("flag").GetString()}");
         }
         Assert.Equal(1_797_501_600_000L, Flags.ParseRfc3339Ms("2026-12-17T10:00:00Z"));
         Assert.Null(Flags.ParseRfc3339Ms("2026-13-01T00:00:00Z"));
