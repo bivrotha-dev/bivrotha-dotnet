@@ -31,8 +31,12 @@ namespace Bivrotha
         public const string BulkImport = "/v1/import";
         public const string SegmentMembership = "/v1/segments/{segment}/membership/{subject}";
         public const string Consent = "/v1/consent/{subject}";
+        public const string VisitorTokensRevoke = "/v1/visitor-tokens/revoke";
         public const string Status = "/v1/status";
         public const string EventFates = "/v1/events/fates";
+        public const string Rules = "/v1/rules";
+        public const string AliasBatch = "/v1/alias/batch";
+        public const string Whoami = "/v1/whoami";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
         public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
     }
