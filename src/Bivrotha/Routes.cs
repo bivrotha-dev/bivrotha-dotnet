@@ -33,6 +33,8 @@ namespace Bivrotha
         public const string Consent = "/v1/consent/{subject}";
         public const string Status = "/v1/status";
         public const string EventFates = "/v1/events/fates";
+        public const string Limits = "/v1/limits";
+        public const string Whoami = "/v1/whoami";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
         public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
     }
