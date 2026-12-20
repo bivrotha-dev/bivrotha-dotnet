@@ -9,10 +9,10 @@ using Bivrotha;
 
 static class MgmtOps
 {
-    public static readonly HashSet<string> Ops = new HashSet<string> { "dsr.exportLink", "dsr.bulk", "dsr.bulkStatus", "dsr.create", "dsr.jurisdictions", "dsr.decide", "dsr.extend", "rights.getPolicy", "rights.putPolicy", "rights.decide", "sensitiveTerms.get", "schemaSettings.put", "identity.contacts.list", "identity.contacts.remove", "audit.list", "audit.actions", "webhooks.replay", "operatorAccess.list", "operatorAccess.approve", "operatorAccess.deny", "operatorAccess.revoke", "limits.get", "limits.requestIncrease", "limits.increaseRequests", "properties.create", "aspects.sizeConversions", "taxonomy.propose", "taxonomy.proposals", "aspects.changes", "aspects.allChanges", "integration.verify", "connectors.backfill", "connectors.backfillStatus", "connectors.test", "connectors.stats", "profileChangeSettings.get", "profileChangeSettings.set", "mappings.suggestions", "taxonomy.proposal", "eventSensitiveTerms.get", "sensitivity.checkBatch", "catalogSensitivity.get", "support.report", "support.get", "requests.deprecated", "billing.sla", "billing.claimSla", "status.probes", "requests.list", "requests.stats", "logDrains.create", "logDrains.test", "logDrains.update", "logDrains.replay", "members.tokens", "members.revokeToken", "members.remove", "readiness.get", "properties.move", "moves.accept", "properties.regionMove", "orgs.regionMigrationReport", "properties.reset", "properties.seed", "properties.seedStatus", "properties.delete", "properties.purge", "properties.restore", "propertyGroups.create", "propertyGroups.update", "propertyGroups.properties", "interests.aliases.set", "interests.aliases.list", "interests.aliases.remove", "interests.aliases.apply", "interests.aliases.applyState", "interests.normalize", "profiles.export", "aspects.types", "aspects.setDomain", "aspects.clearDomain", "aspects.collisions", "aspects.usage", "aspects.scanUsage", "aspects.custom.put", "aspects.search", "aspects.suggest", "aspects.setMapping", "aspects.question", "aspects.proposals.create", "preferences.setBatch", "profile.stateRules.get", "profile.stateRules.set", "profile.stateRules.clear", "profiles.at", "profiles.lookupAt", "recommend.bulk.create", "recommend.bulk.get", "recommend.bulk.list", "recommend.bulk.cancel", "catalogs.complements.get", "catalogs.complements.put", "catalogs.complements.delete", "computedTraits.update", "predictions.create" };
+    public static readonly HashSet<string> Ops = new HashSet<string> { "dsr.exportLink", "dsr.bulk", "dsr.bulkStatus", "dsr.create", "dsr.jurisdictions", "dsr.decide", "dsr.extend", "rights.getPolicy", "rights.putPolicy", "rights.decide", "sensitiveTerms.get", "schemaSettings.put", "identity.contacts.list", "identity.contacts.remove", "audit.list", "audit.actions", "webhooks.replay", "operatorAccess.list", "operatorAccess.approve", "operatorAccess.deny", "operatorAccess.revoke", "limits.get", "limits.requestIncrease", "limits.increaseRequests", "properties.create", "aspects.sizeConversions", "taxonomy.propose", "taxonomy.proposals", "aspects.changes", "aspects.allChanges", "integration.verify", "connectors.backfill", "connectors.backfillStatus", "connectors.test", "connectors.stats", "profileChangeSettings.get", "profileChangeSettings.set", "mappings.suggestions", "taxonomy.proposal", "eventSensitiveTerms.get", "sensitivity.checkBatch", "catalogSensitivity.get", "support.report", "support.get", "requests.deprecated", "billing.sla", "billing.claimSla", "status.probes", "requests.list", "requests.stats", "logDrains.create", "logDrains.test", "logDrains.update", "logDrains.replay", "members.tokens", "members.revokeToken", "members.remove", "readiness.get", "properties.move", "moves.accept", "properties.regionMove", "orgs.regionMigrationReport", "properties.reset", "properties.seed", "properties.seedStatus", "properties.delete", "properties.purge", "properties.restore", "propertyGroups.create", "propertyGroups.update", "propertyGroups.properties", "interests.aliases.set", "interests.aliases.list", "interests.aliases.remove", "interests.aliases.apply", "interests.aliases.applyState", "interests.normalize", "profiles.export", "aspects.types", "aspects.setDomain", "aspects.clearDomain", "aspects.collisions", "aspects.usage", "aspects.scanUsage", "aspects.custom.put", "aspects.search", "aspects.suggest", "aspects.setMapping", "aspects.question", "aspects.proposals.create", "preferences.setBatch", "profile.stateRules.get", "profile.stateRules.set", "profile.stateRules.clear", "profiles.at", "profiles.lookupAt", "recommend.bulk.create", "recommend.bulk.get", "recommend.bulk.list", "recommend.bulk.cancel", "catalogs.complements.get", "catalogs.complements.put", "catalogs.complements.delete", "computedTraits.update", "predictions.create", "regionMoves.plan", "regionMoves.cancel", "sandbox.seed", "sandbox.clear", "legal.networkAgreement", "legal.signNetworkAgreement", "network.report", "network.reports", "audiences.update", "market.activate", "market.exportLicense", "market.insight", "market.deliveries", "market.listingLicenses", "market.ledger", "market.statements", "billing.profile", "billing.setProfile", "billing.portal", "billing.changePlan", "billing.estimate", "billing.usageExport", "alertKinds.list", "orgs.get", "orgs.update", "properties.promote", "interests.settings.get", "interests.settings.set", "aspects.coverage", "aspects.refreshCoverage" };
 
     static Dictionary<string, object?> Rest(JsonElement c, params string[] skip) =>
-        c.EnumerateObject().Where(p => p.Name != "op" && !skip.Contains(p.Name)).ToDictionary(p => p.Name, p => (object?)p.Value);
+        c.EnumerateObject().Where(p => p.Name != "op" && p.Name != "adminEnvironment" && !skip.Contains(p.Name)).ToDictionary(p => p.Name, p => (object?)p.Value);
 
     static string S(JsonElement c, string k) => c.GetProperty(k).GetString()!;
 
@@ -130,6 +130,36 @@ static class MgmtOps
         "catalogs.complements.delete" => cl.CatalogsComplementsDeleteAsync(Rest(c)),
         "computedTraits.update" => cl.ComputedTraitsUpdateAsync(Rest(c)),
         "predictions.create" => cl.PredictionsCreateAsync(c.GetProperty("model")),
+        "regionMoves.plan" => cl.RegionMovesPlanAsync(Rest(c)),
+        "regionMoves.cancel" => cl.RegionMovesCancelAsync(S(c, "id"), Rest(c, "id")),
+        "sandbox.seed" => cl.SandboxSeedAsync(Rest(c)),
+        "sandbox.clear" => cl.SandboxClearAsync(Rest(c)),
+        "legal.networkAgreement" => cl.LegalNetworkAgreementAsync(Rest(c)),
+        "legal.signNetworkAgreement" => cl.LegalSignNetworkAgreementAsync(Rest(c)),
+        "network.report" => cl.NetworkReportAsync(Rest(c)),
+        "network.reports" => cl.NetworkReportsAsync(Rest(c)),
+        "audiences.update" => cl.AudiencesUpdateAsync(S(c, "id"), c.GetProperty("body")),
+        "market.activate" => cl.MarketActivateAsync(S(c, "licenseId"), Rest(c, "licenseId")),
+        "market.exportLicense" => cl.MarketExportLicenseAsync(S(c, "licenseId"), Rest(c, "licenseId")),
+        "market.insight" => cl.MarketInsightAsync(S(c, "licenseId"), Rest(c, "licenseId")),
+        "market.deliveries" => cl.MarketDeliveriesAsync(S(c, "licenseId"), Rest(c, "licenseId")),
+        "market.listingLicenses" => cl.MarketListingLicensesAsync(S(c, "listingId"), Rest(c, "listingId")),
+        "market.ledger" => cl.MarketLedgerAsync(Rest(c)),
+        "market.statements" => cl.MarketStatementsAsync(Rest(c)),
+        "billing.profile" => cl.BillingProfileAsync(Rest(c)),
+        "billing.setProfile" => cl.BillingSetProfileAsync(Rest(c)),
+        "billing.portal" => cl.BillingPortalAsync(Rest(c)),
+        "billing.changePlan" => cl.BillingChangePlanAsync(Rest(c)),
+        "billing.estimate" => cl.BillingEstimateAsync(Rest(c)),
+        "billing.usageExport" => cl.BillingUsageExportAsync(Rest(c.GetProperty("args"))),
+        "alertKinds.list" => cl.AlertKindsListAsync(Rest(c)),
+        "orgs.get" => cl.OrgsGetAsync(S(c, "orgId"), Rest(c, "orgId")),
+        "orgs.update" => cl.OrgsUpdateAsync(S(c, "orgId"), c.GetProperty("body")),
+        "properties.promote" => cl.PropertiesPromoteAsync(S(c, "id"), Rest(c, "id")),
+        "interests.settings.get" => cl.InterestsSettingsGetAsync(Rest(c)),
+        "interests.settings.set" => cl.InterestsSettingsSetAsync(Rest(c)),
+        "aspects.coverage" => cl.AspectsCoverageAsync(Rest(c)),
+        "aspects.refreshCoverage" => cl.AspectsRefreshCoverageAsync(Rest(c)),
         var op => throw new System.InvalidOperationException("no .NET client method for op " + op),
     };
 }

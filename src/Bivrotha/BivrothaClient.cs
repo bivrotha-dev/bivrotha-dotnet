@@ -84,7 +84,7 @@ namespace Bivrotha
         public string TokenUrl { get; set; } = BivrothaClient.DefaultTokenUrl;
         /// <summary>How long the flag ruleset is cached before an ETag re-read; default 30 s.</summary>
         public TimeSpan FlagsTtl { get; set; } = TimeSpan.FromSeconds(30);
-        /// <summary>Overrides the property environment in the flag document.</summary>
+        /// <summary>Overrides the property environment in the flag document; also the data space of management calls (?environment=, prod is not sent).</summary>
         public string? Environment { get; set; }
         /// <summary>Keeps sends that fail transiently in an outbox file here, replayed in order.</summary>
         public string? OfflineDir { get; set; }
@@ -794,13 +794,13 @@ namespace Bivrotha
 
         /// <summary>
         /// Joins an anonymous id to an account at login (ID-2) and says what happened: profileId,
-        /// merged, accountWasKnown, eventsMoved. null without consent; a shared-device clash
+        /// merged, accountWasKnown, eventsMoved. null without personalization consent (nothing sent); a shared-device clash
         /// throws BivrothaException 409 identity_conflict.
         /// </summary>
         public async Task<JsonElement?> AliasAsync(string anonymousId, string accountId,
             string? purpose = null, CancellationToken ct = default)
         {
-            if (!Allowed(purpose)) return null;
+            if (!Allowed(string.IsNullOrEmpty(purpose) ? "personalization" : purpose)) return null;
             var body = new Dictionary<string, object?>
             {
                 ["anonymousId"] = anonymousId,
@@ -1051,7 +1051,7 @@ namespace Bivrotha
                 ["subject"] = subject, ["purposes"] = new[] { purpose },
                 ["provenance"] = new Dictionary<string, object?> { ["sdk"] = Sdk, ["sdkVersion"] = SdkVersion },
             };
-            if (props != null && props.Count > 0) env["attributes"] = props;
+            env["attributes"] = props ?? new Dictionary<string, object?>(); // always an object, like the other SDKs (EV-14 conformance)
             if (traceparent != null) env["traceparent"] = traceparent;
             return env;
         }
@@ -1062,7 +1062,10 @@ namespace Bivrotha
             var i = o.TokenUrl.IndexOf("/api/oauth/token", StringComparison.Ordinal);
             var url = (i >= 0 ? o.TokenUrl.Substring(0, i) : o.TokenUrl).TrimEnd('/') + "/api/v1" + path;
             var own = q != null && q.ContainsKey("orgId"); // a call that names its own orgId wins
-            var all = new[] { new KeyValuePair<string, string?>("orgId", own ? null : o.Org) }.Concat(q ?? new Dictionary<string, string?>()); // orgId first, like the py SDK
+            // Environment selects the data space (prod is the default and is not sent); a per-call value wins.
+            var env = (q != null && q.ContainsKey("environment")) || o.Environment == "prod" ? null : o.Environment;
+            var all = new[] { new KeyValuePair<string, string?>("orgId", own ? null : o.Org), new KeyValuePair<string, string?>("environment", env) }
+                .Concat(q ?? new Dictionary<string, string?>()); // orgId first, like the py SDK
             var qs = string.Join("&", all.Where(kv => !string.IsNullOrEmpty(kv.Value))
                 .Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
             return qs.Length == 0 ? url : url + "?" + qs;

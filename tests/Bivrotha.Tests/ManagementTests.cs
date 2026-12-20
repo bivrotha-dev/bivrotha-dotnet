@@ -141,6 +141,9 @@ public class ManagementTests
         {
             BaseUrl = "http://edge.test", TokenUrl = "http://app.test/api/oauth/token", ApiKey = "k",
             Http = new HttpClient(app), Sleep = (_, _) => Task.CompletedTask,
+            // OP-12: a case may build the client with the data-space environment, sent next to the org
+            Org = c.GetProperty("call").TryGetProperty("adminEnvironment", out _) ? c.GetProperty("call").GetProperty("orgId").GetString() : null,
+            Environment = c.GetProperty("call").TryGetProperty("adminEnvironment", out var ae) ? ae.GetString() : null,
         });
         var call = c.GetProperty("call");
         var key = call.TryGetProperty("key", out var k) ? k.GetString()! : "";

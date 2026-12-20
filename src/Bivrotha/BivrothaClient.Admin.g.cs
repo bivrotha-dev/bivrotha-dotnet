@@ -430,5 +430,125 @@ namespace Bivrotha
         /// <summary>POST /predictions; the decoded JSON.</summary>
         public Task<JsonElement> PredictionsCreateAsync(object model, CancellationToken ct = default) =>
             MgmtBodyAsync("POST", "/predictions", new string[] {  }, model, ct);
+
+        /// <summary>POST /region-moves; the decoded JSON.</summary>
+        public Task<JsonElement> RegionMovesPlanAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/region-moves", new string[] {  }, @params, new MgmtOpt { Body = "rest", Defaults = new Dictionary<string, object?> { ["dryRun"] = true } }, ct);
+
+        /// <summary>POST /region-moves/{…}/cancel; the decoded JSON.</summary>
+        public Task<JsonElement> RegionMovesCancelAsync(string id, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/region-moves/{}/cancel", new string[] { id }, @params, new MgmtOpt { Body = "rest", Query = new string[] { "orgId" } }, ct);
+
+        /// <summary>POST /sandbox/seed; the decoded JSON.</summary>
+        public Task<JsonElement> SandboxSeedAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/sandbox/seed", new string[] {  }, @params, new MgmtOpt { Body = "rest", Query = new string[] { "orgId" } }, ct);
+
+        /// <summary>DELETE /sandbox/seed; the decoded JSON.</summary>
+        public Task<JsonElement> SandboxClearAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("DELETE", "/sandbox/seed", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /legal/network-agreement; the decoded JSON.</summary>
+        public Task<JsonElement> LegalNetworkAgreementAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/legal/network-agreement", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>POST /legal/network-agreement; the decoded JSON.</summary>
+        public Task<JsonElement> LegalSignNetworkAgreementAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/legal/network-agreement", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>POST /network/reports; the decoded JSON.</summary>
+        public Task<JsonElement> NetworkReportAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/network/reports", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>GET /network/reports; the decoded JSON.</summary>
+        public Task<JsonElement> NetworkReportsAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/network/reports", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>PUT /audiences/{…}; the decoded JSON.</summary>
+        public Task<JsonElement> AudiencesUpdateAsync(string id, object body, CancellationToken ct = default) =>
+            MgmtBodyAsync("PUT", "/audiences/{}", new string[] { id }, body, ct);
+
+        /// <summary>POST /licenses/{…}/activate; the decoded JSON.</summary>
+        public Task<JsonElement> MarketActivateAsync(string licenseId, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/licenses/{}/activate", new string[] { licenseId }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>POST /licenses/{…}/exports; the decoded JSON.</summary>
+        public Task<JsonElement> MarketExportLicenseAsync(string licenseId, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/licenses/{}/exports", new string[] { licenseId }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>GET /licenses/{…}/insight; the decoded JSON.</summary>
+        public Task<JsonElement> MarketInsightAsync(string licenseId, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/licenses/{}/insight", new string[] { licenseId }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /licenses/{…}/deliveries; the decoded JSON.</summary>
+        public Task<JsonElement> MarketDeliveriesAsync(string licenseId, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/licenses/{}/deliveries", new string[] { licenseId }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /listings/{…}/licenses; the decoded JSON.</summary>
+        public Task<JsonElement> MarketListingLicensesAsync(string listingId, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/listings/{}/licenses", new string[] { listingId }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /market/ledger; the decoded JSON.</summary>
+        public Task<JsonElement> MarketLedgerAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/market/ledger", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /market/statements; the decoded JSON.</summary>
+        public Task<JsonElement> MarketStatementsAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/market/statements", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /billing/profile; the decoded JSON.</summary>
+        public Task<JsonElement> BillingProfileAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/billing/profile", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>PUT /billing/profile; the decoded JSON.</summary>
+        public Task<JsonElement> BillingSetProfileAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("PUT", "/billing/profile", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>GET /billing/portal; the decoded JSON.</summary>
+        public Task<JsonElement> BillingPortalAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/billing/portal", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>POST /billing; the decoded JSON.</summary>
+        public Task<JsonElement> BillingChangePlanAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/billing", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>POST /billing/estimate; the decoded JSON.</summary>
+        public Task<JsonElement> BillingEstimateAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/billing/estimate", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>GET /billing/usage-export; the decoded JSON.</summary>
+        public Task<JsonElement> BillingUsageExportAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/billing/usage-export", new string[] {  }, @params, new MgmtOpt { Body = "none", Defaults = new Dictionary<string, object?> { ["format"] = "json" } }, ct);
+
+        /// <summary>GET /observability/alert-kinds; the decoded JSON.</summary>
+        public Task<JsonElement> AlertKindsListAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/observability/alert-kinds", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /orgs/{…}; the decoded JSON.</summary>
+        public Task<JsonElement> OrgsGetAsync(string orgId, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/orgs/{}", new string[] { orgId }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>PATCH /orgs/{…}; the decoded JSON.</summary>
+        public Task<JsonElement> OrgsUpdateAsync(string orgId, object body, CancellationToken ct = default) =>
+            MgmtBodyAsync("PATCH", "/orgs/{}", new string[] { orgId }, body, ct);
+
+        /// <summary>POST /properties/{…}/promote; the decoded JSON.</summary>
+        public Task<JsonElement> PropertiesPromoteAsync(string id, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/properties/{}/promote", new string[] { id }, @params, new MgmtOpt { Body = "rest", Query = new string[] { "orgId" }, Defaults = new Dictionary<string, object?> { ["dryRun"] = true } }, ct);
+
+        /// <summary>GET /interests/settings; the decoded JSON.</summary>
+        public Task<JsonElement> InterestsSettingsGetAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/interests/settings", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>PUT /interests/settings; the decoded JSON.</summary>
+        public Task<JsonElement> InterestsSettingsSetAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("PUT", "/interests/settings", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>GET /aspects/coverage; the decoded JSON.</summary>
+        public Task<JsonElement> AspectsCoverageAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/aspects/coverage", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>POST /aspects/coverage/refresh; the decoded JSON.</summary>
+        public Task<JsonElement> AspectsRefreshCoverageAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("POST", "/aspects/coverage/refresh", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
     }
 }
