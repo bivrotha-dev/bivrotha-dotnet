@@ -6,6 +6,11 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- Management methods for the rest of the ops the shared conformance file names: region moves (`RegionMovesPlanAsync`, `RegionMovesCancelAsync`), sandbox seed and clear, network agreement and reports, market licenses, ledger and statements, billing profile, portal, plan change, estimate and usage export, org get and update, `PropertiesPromoteAsync`, interest settings and aspect coverage. `BivrothaOptions.Environment` (`dev` or `staging`) now also picks the data space of management calls, sent as `?environment=` (OP-12).
+
+### Fixed
+
+- A track with no properties sends `attributes: {}` like the other SDKs; `AliasAsync` needs personalization consent (it sent on analytics consent) like `AliasBatchAsync` and the other SDKs.
 - Flag rules: the `known` and `unknown` condition operators (MK-20) match like `exists` and `not_exists`; the shared vectors pin them.
 
 - Exposure epoch (AJ-83): a flag's `epoch` (raised each time an experiment on it starts or resumes) is part of the exposure memory's key, so a new epoch sends each `$exposure` again.
