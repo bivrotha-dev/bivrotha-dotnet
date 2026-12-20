@@ -694,7 +694,12 @@ namespace Bivrotha
                 ["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             }));
             var d = Flags.Evaluate(f, ctx);
-            if (d.Exposure && !string.IsNullOrEmpty(subject)) await ExposeAsync(key, d.Variant, subject!, ct).ConfigureAwait(false);
+            if (d.Exposure && !string.IsNullOrEmpty(subject))
+            {
+                var epoch = f.ValueKind == JsonValueKind.Object && f.TryGetProperty("epoch", out var ep) && ep.ValueKind == JsonValueKind.Number
+                    ? ep.GetInt64() : 0L;
+                await ExposeAsync(key, d.Variant, subject!, epoch, ct).ConfigureAwait(false);
+            }
             return d.WithReason(d.Exposure ? "evaluated" : "default");
         }
 
@@ -703,9 +708,10 @@ namespace Bivrotha
             IDictionary<string, object?>? traits = null, string fallback = "control", CancellationToken ct = default) =>
             (await FlagDecisionAsync(key, subject, segments, traits, fallback, ct).ConfigureAwait(false)).Variant;
 
-        async Task ExposeAsync(string key, string variant, string subject, CancellationToken ct)
+        // AJ-83: the epoch is raised when an experiment on the flag starts or resumes; a new one sends again
+        async Task ExposeAsync(string key, string variant, string subject, long epoch, CancellationToken ct)
         {
-            var k = $"{key}\0{variant}\0{subject}";
+            var k = $"{key}\0{variant}\0{subject}\0{epoch}";
             lock (exposed)
             {
                 if (!exposed.Add(k)) return;
