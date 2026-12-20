@@ -216,7 +216,7 @@ namespace Bivrotha
         internal ForbiddenException(int status, string body, JsonElement j) : base(status, body, j, null) { }
     }
 
-    public sealed class BivrothaClient
+    public sealed partial class BivrothaClient
     {
         public const string DefaultPurpose = "analytics";
         /// <summary>Client credentials are exchanged at the management app, not the edge (C7).</summary>
@@ -1022,7 +1022,8 @@ namespace Bivrotha
         {
             var i = o.TokenUrl.IndexOf("/api/oauth/token", StringComparison.Ordinal);
             var url = (i >= 0 ? o.TokenUrl.Substring(0, i) : o.TokenUrl).TrimEnd('/') + "/api/v1" + path;
-            var all = new[] { new KeyValuePair<string, string?>("orgId", o.Org) }.Concat(q ?? new Dictionary<string, string?>()); // orgId first, like the py SDK
+            var own = q != null && q.ContainsKey("orgId"); // a call that names its own orgId wins
+            var all = new[] { new KeyValuePair<string, string?>("orgId", own ? null : o.Org) }.Concat(q ?? new Dictionary<string, string?>()); // orgId first, like the py SDK
             var qs = string.Join("&", all.Where(kv => !string.IsNullOrEmpty(kv.Value))
                 .Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
             return qs.Length == 0 ? url : url + "?" + qs;
@@ -1041,13 +1042,14 @@ namespace Bivrotha
             {
                 var page = await SendAsync(HttpMethod.Get, Mgmt(path, q), null, null, ct).ConfigureAwait(false);
                 if (page.ValueKind != JsonValueKind.Object) yield break;
-                foreach (var k in new[] { "items", "rows", "members", "nodes" })
+                foreach (var k in new[] { "items", "rows", "members", "nodes", "profiles" })
                     if (page.TryGetProperty(k, out var items) && items.ValueKind == JsonValueKind.Array)
                     {
                         foreach (var it in items.EnumerateArray()) yield return it;
                         break;
                     }
-                if (!page.TryGetProperty("nextCursor", out var next) || next.ValueKind != JsonValueKind.String ||
+                // profile export answers `next`
+                if (!(page.TryGetProperty("nextCursor", out var next) || page.TryGetProperty("next", out next)) || next.ValueKind != JsonValueKind.String ||
                     string.IsNullOrEmpty(next.GetString())) yield break;
                 q["cursor"] = next.GetString();
             }
@@ -1125,6 +1127,18 @@ namespace Bivrotha
             public Task<JsonElement> GetAsync(string key, int? depth = null, CancellationToken ct = default) =>
                 c.SendAsync(HttpMethod.Get, c.Mgmt("/aspects/" + Uri.EscapeDataString(key),
                     depth == null ? null : new Dictionary<string, string?> { ["depth"] = depth.ToString() }), null, null, ct);
+
+            /// <summary>
+            /// <see cref="GetAsync(string, int?, CancellationToken)"/> narrowed to relation kinds
+            /// (<paramref name="types"/>, comma-separated) and edge weight.
+            /// </summary>
+            public Task<JsonElement> GetAsync(string key, int? depth, string? types, double? minWeight, CancellationToken ct = default) =>
+                c.SendAsync(HttpMethod.Get, c.Mgmt("/aspects/" + Uri.EscapeDataString(key), new Dictionary<string, string?>
+                {
+                    ["depth"] = depth?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["types"] = types,
+                    ["minWeight"] = minWeight?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                }), null, null, ct);
 
             public Task<JsonElement> DomainsAsync(CancellationToken ct = default) =>
                 c.SendAsync(HttpMethod.Get, c.Mgmt("/aspects/domains"), null, null, ct);

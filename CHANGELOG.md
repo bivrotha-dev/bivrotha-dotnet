@@ -6,6 +6,7 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- Every management operation of the shared conformance file as a client method (about 100: `Dsr*`, `Rights*`, `Limits*`, `LogDrains*`, `Properties*`, `PropertyGroups*`, `OperatorAccess*`, `Connectors*`, `Interests*`, `Requests*`, `Members*`, `RecommendBulk*`, `ProfilesExportAsync`, `ProfilesAtAsync`, ...), generated from `sdk/go/gen/mgmt_ops.json` into `BivrothaClient.Admin.g.cs` (`BivrothaClient` is now `partial`); `RecommendBulkDownloadAsync`, `InstallVocabularyAsync(version, merge, pack)`, `Aspects.GetAsync(key, depth, types, minWeight)`.
 - `QuotaExceededException` (429 `quota_exceeded`, OP-45): never retried, even when the body lacks
   `retryable:false`; exposes `Meter`, `Scope`, `Limit`, `Used`, `ResetsAt` and `UpgradeUrl`.
 - `Jobs`: `ListAsync`, `GetAsync`, `CancelAsync` and `WaitAsync(id, timeout, interval)` for the
