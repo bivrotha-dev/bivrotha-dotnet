@@ -55,4 +55,27 @@ public class ErrorTests
             new Dictionary<string, object?> { ["strategy"] = "similar", ["itemId"] = "a", ["rules"] = null });
         Assert.Equal(new[] { "strategy", "itemId", "catalog", "subject", "limit" }, b.Keys);
     }
+
+    [Fact]
+    public void QuotaExceededIsNotRetriedAndExposesTheQuota()
+    {
+        var e = BivrothaException.From(429, "{\"error\":\"quota_exceeded\",\"meter\":\"accepted_events\"," +
+            "\"scope\":\"plan\",\"limit\":100000,\"used\":100000,\"resetsAt\":\"2027-01-01T00:00:00Z\"," +
+            "\"upgradeUrl\":\"https://app.bivrotha.com/billing?orgId=o1\",\"retryable\":false,\"retryAfter\":1080000}", 1080000);
+        var q = Assert.IsType<QuotaExceededException>(e);
+        Assert.Equal("accepted_events", q.Meter);
+        Assert.Equal("plan", q.Scope);
+        Assert.Equal(100000L, q.Limit);
+        Assert.Equal(100000L, q.Used);
+        Assert.Equal("2027-01-01T00:00:00Z", q.ResetsAt);
+        Assert.Equal("https://app.bivrotha.com/billing?orgId=o1", q.UpgradeUrl);
+        Assert.Equal(1080000, q.RetryAfter);
+        Assert.False(q.Retryable);
+        // an older server's body does not say retryable:false
+        Assert.False(BivrothaException.From(429, "{\"error\":\"quota_exceeded\"}", null).Retryable);
+        // rate_limited stays retried
+        var r = BivrothaException.From(429, "{\"error\":\"rate_limited\"}", null);
+        Assert.IsNotType<QuotaExceededException>(r);
+        Assert.True(r.Retryable);
+    }
 }

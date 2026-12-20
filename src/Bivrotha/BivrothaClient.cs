@@ -96,7 +96,7 @@ namespace Bivrotha
         /// The body's retryable when the server sent it, else true for 408, 429 and 5xx. Never "erase_rate_limited":
         /// that 429 is the key's hourly cap on erasures, so it is thrown at once with <see cref="RetryAfter"/> set.
         /// </summary>
-        public bool Retryable => Code != "erase_rate_limited" && (bodyRetryable ?? (Status == 408 || Status == 429 || Status >= 500));
+        public bool Retryable => Code != "erase_rate_limited" && Code != "quota_exceeded" && (bodyRetryable ?? (Status == 408 || Status == 429 || Status >= 500));
         /// <summary>Seconds to wait before trying again: the Retry-After header, else the body's retryAfter; 0 when neither.</summary>
         public int RetryAfter { get; internal set; }
 
@@ -143,6 +143,7 @@ namespace Bivrotha
         {
             var j = Parse(body);
             if (status == 402 && Str(j, "error") == "plan_upgrade_required") return new PlanUpgradeRequiredException(status, body, j);
+            if (status == 429 && Str(j, "error") == "quota_exceeded") return new QuotaExceededException(status, body, j);
             var e = new BivrothaException(status, body, j, null);
             if (status == 400 && e.Fields.Any(f => f.Rule == "invalid_cursor")) return new InvalidCursorException(status, body, j);
             if (status == 403) return new ForbiddenException(status, body, j);
@@ -176,6 +177,31 @@ namespace Bivrotha
             RequiredPlan = Str(j, "requiredPlan");
             Feature = Str(j, "feature");
         }
+    }
+
+    /// <summary>429 quota_exceeded: the plan's quota on <see cref="Meter"/> is used up until <see cref="ResetsAt"/>. Never retried; <see cref="BivrothaException.RetryAfter"/> is the seconds to the reset.</summary>
+    public sealed class QuotaExceededException : BivrothaException
+    {
+        public string? Meter { get; }
+        /// <summary>"plan" or "dev_allowance".</summary>
+        public string? Scope { get; }
+        public long? Limit { get; }
+        public long? Used { get; }
+        /// <summary>RFC 3339 instant the meter starts again.</summary>
+        public string? ResetsAt { get; }
+        public string? UpgradeUrl { get; }
+        internal QuotaExceededException(int status, string body, JsonElement j) : base(status, body, j, null)
+        {
+            Meter = Str(j, "meter");
+            Scope = Str(j, "scope");
+            Limit = Int(j, "limit");
+            Used = Int(j, "used");
+            ResetsAt = Str(j, "resetsAt");
+            UpgradeUrl = Str(j, "upgradeUrl");
+        }
+        static long? Int(JsonElement j, string name) =>
+            j.ValueKind == JsonValueKind.Object && j.TryGetProperty(name, out var v) &&
+            v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : null;
     }
 
     /// <summary>400 whose fields carry rule invalid_cursor: restart the list without a cursor. Code "invalid_cursor".</summary>

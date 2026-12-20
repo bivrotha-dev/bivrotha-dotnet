@@ -33,7 +33,8 @@ var features = await bv.FeaturesAsync("u1", new[] { "intent" }, "personalization
 Failures throw `BivrothaException` with `Status`, `Body`, `Code`, `Fields`, `RequestId`, `Docs` and `Retryable`.
 
 Errors follow the API shape `{error, message, fields:[{path, rule}], requestId, docs}`; 429 and 5xx are
-retried (3 times, jittered backoff, same idempotency key) before the error is raised.
+retried (3 times, jittered backoff, same idempotency key) before the error is raised. A 429 `quota_exceeded`
+is never retried: it throws `QuotaExceededException` (`Meter`, `Scope`, `Limit`, `Used`, `ResetsAt`, `UpgradeUrl`).
 
 ## API
 
