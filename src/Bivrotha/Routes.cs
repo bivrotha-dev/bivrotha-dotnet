@@ -44,6 +44,10 @@ namespace Bivrotha
         public const string Limits = "/v1/limits";
         public const string TraitsBatch = "/v1/traits/batch";
         public const string AliasBatch = "/v1/alias/batch";
+        public const string EventDelete = "/v1/events/{id}";
+        public const string EventsDeleteMany = "/v1/events/delete";
+        public const string Refunds = "/v1/refunds";
+        public const string Refund = "/v1/refunds/{id}";
         public const string PredictionScoresLookup = "/v1/predictions/scores/lookup";
         public const string EmbedTokens = "/v1/embed-tokens";
         public const string Whoami = "/v1/whoami";
