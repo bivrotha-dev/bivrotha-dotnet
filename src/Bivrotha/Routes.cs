@@ -43,9 +43,11 @@ namespace Bivrotha
         public const string TraitsBatch = "/v1/traits/batch";
         public const string AliasBatch = "/v1/alias/batch";
         public const string PredictionScoresLookup = "/v1/predictions/scores/lookup";
+        public const string EmbedTokens = "/v1/embed-tokens";
         public const string Whoami = "/v1/whoami";
         public const string ProfileWearers = "/v1/profiles/{subject}/wearers";
         public const string ProfileWearer = "/v1/profiles/{subject}/wearers/{wearer}";
+        public const string ProfileFixtures = "/v1/profiles/fixtures";
         public const string ProfileWhyNot = "/v1/profiles/{subject}/why-not";
         public const string RecommendBatch = "/v1/recommend/batch";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
