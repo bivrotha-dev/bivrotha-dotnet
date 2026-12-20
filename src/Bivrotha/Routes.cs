@@ -35,6 +35,7 @@ namespace Bivrotha
         public const string VisitorTokensRevoke = "/v1/visitor-tokens/revoke";
         public const string AppChallenge = "/v1/app-tokens/challenge";
         public const string AppTokens = "/v1/app-tokens";
+        public const string ConsentSelf = "/v1/consent/self";
         public const string Status = "/v1/status";
         public const string EventFates = "/v1/events/fates";
         public const string Rules = "/v1/rules";
@@ -43,6 +44,8 @@ namespace Bivrotha
         public const string AliasBatch = "/v1/alias/batch";
         public const string PredictionScoresLookup = "/v1/predictions/scores/lookup";
         public const string Whoami = "/v1/whoami";
+        public const string ProfileWearers = "/v1/profiles/{subject}/wearers";
+        public const string ProfileWearer = "/v1/profiles/{subject}/wearers/{wearer}";
         public const string RecommendBatch = "/v1/recommend/batch";
         public const string ProfileContacts = "/v1/profiles/{subject}/contacts";
         public const string ProfileContact = "/v1/profiles/{subject}/contacts/{id}";
