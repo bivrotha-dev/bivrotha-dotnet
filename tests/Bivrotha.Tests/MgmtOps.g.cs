@@ -151,7 +151,7 @@ static class MgmtOps
         "billing.portal" => cl.BillingPortalAsync(Rest(c)),
         "billing.changePlan" => cl.BillingChangePlanAsync(Rest(c)),
         "billing.estimate" => cl.BillingEstimateAsync(Rest(c)),
-        "billing.usageExport" => cl.BillingUsageExportAsync(Rest(c.GetProperty("args"))),
+        "billing.usageExport" => cl.BillingUsageExportAsync(Rest(c)),
         "alertKinds.list" => cl.AlertKindsListAsync(Rest(c)),
         "orgs.get" => cl.OrgsGetAsync(S(c, "orgId"), Rest(c, "orgId")),
         "orgs.update" => cl.OrgsUpdateAsync(S(c, "orgId"), c.GetProperty("body")),
