@@ -66,6 +66,33 @@ public class FlagsTests
         }
     }
 
+    // AJ-83: the epoch is part of the exposure memory's key: a raised epoch sends the exposure again
+    [Fact]
+    public async Task ARaisedEpochSendsTheExposureAgainAndTheSameEpochDoesNot()
+    {
+        string DocAt(int epoch) => "{\"environment\":\"prod\",\"flags\":[" + string.Join(",",
+            Vectors().GetProperty("flags").EnumerateArray().Select(f =>
+                f.GetRawText().TrimEnd('}') + ",\"epoch\":" + epoch + "}")) + "]}";
+        var e = new Edge { Doc = DocAt(0) };
+        var c = new BivrothaClient(new BivrothaOptions
+        {
+            BaseUrl = "https://edge.invalid", ClientId = "i", ClientSecret = "s", TokenUrl = "https://app.invalid/api/oauth/token",
+            Http = new HttpClient(e), MaxRetries = -1, Sleep = (_, _) => Task.CompletedTask,
+        });
+        c.SetConsent("analytics", "personalization");
+        int Exposures() { lock (e.Paths) return e.Paths.Count(p => p == "POST /v1/events"); }
+        async Task Serve() { for (var i = 0; i < 2; i++) await c.FlagAsync("checkout", "acct-42"); }
+        await Serve();
+        Assert.Equal(1, Exposures());
+        e.Doc = DocAt(1);
+        await c.RefreshFlagsAsync();
+        await Serve();
+        Assert.Equal(2, Exposures());
+        await c.RefreshFlagsAsync();
+        await Serve();
+        Assert.Equal(2, Exposures());
+    }
+
     [Fact]
     public async Task ClientFlagsRevokeOfflineAndTokenUrl()
     {
