@@ -36,6 +36,8 @@ namespace Bivrotha
         public const string AppChallenge = "/v1/app-tokens/challenge";
         public const string AppTokens = "/v1/app-tokens";
         public const string ConsentSelf = "/v1/consent/self";
+        public const string ConsentBatch = "/v1/consent/batch";
+        public const string ConsentLookup = "/v1/consent/lookup";
         public const string Status = "/v1/status";
         public const string EventFates = "/v1/events/fates";
         public const string Rules = "/v1/rules";
