@@ -99,8 +99,8 @@ namespace Bivrotha
             else if (attr.StartsWith("trait.", StringComparison.Ordinal)) actual = Get(Get(ctx, "traits"), attr.Substring(6));
             else actual = default;
             var missing = Missing(actual);
-            if (op == "exists") return !missing;
-            if (op == "not_exists") return missing;
+            if (op == "exists" || op == "known") return !missing;
+            if (op == "not_exists" || op == "unknown") return missing;
             var wants = want.ValueKind == JsonValueKind.Array ? want.EnumerateArray().ToList() : new List<JsonElement> { want };
             if (op == "not_in" || op == "neq") return missing || !AnyIn(actual, wants);
             if (missing) return false;
