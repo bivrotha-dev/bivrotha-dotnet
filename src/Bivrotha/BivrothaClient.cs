@@ -13,6 +13,33 @@ using System.Threading.Tasks;
 
 namespace Bivrotha
 {
+    /// <summary>
+    /// One entry of the <c>sizes</c> preference (PF-72): a size in one garment domain. At most 100
+    /// entries, none twice. Domain is shoes (or footwear), tops, bottoms, dresses or outerwear; Value is
+    /// the size as written in its system (1 to 32 characters); System is us, uk, eu, fr, it, jp, au,
+    /// intl, alpha, cm, in or mondopoint (without one the catalog's or org's system is assumed); Scale
+    /// is mens, womens, kids or unisex. Width and Length are kept, not compared.
+    /// </summary>
+    public sealed class SizeEntry
+    {
+        public string Domain { get; set; } = "";
+        public string Value { get; set; } = "";
+        public string? System { get; set; }
+        public string? Scale { get; set; }
+        public string? Width { get; set; }
+        public string? Length { get; set; }
+
+        public Dictionary<string, object?> ToWire()
+        {
+            var o = new Dictionary<string, object?> { ["domain"] = Domain, ["value"] = Value };
+            if (System != null) o["system"] = System;
+            if (Scale != null) o["scale"] = Scale;
+            if (Width != null) o["width"] = Width;
+            if (Length != null) o["length"] = Length;
+            return o;
+        }
+    }
+
     public sealed class Subject
     {
         public string? AccountId { get; set; }
@@ -748,6 +775,12 @@ namespace Bivrotha
                 .ConfigureAwait(false);
             return true;
         }
+
+        /// <summary>Sets the <c>sizes</c> preference: the person's sizes per garment domain and sizing system.</summary>
+        public Task<bool> SetSizesAsync(IEnumerable<SizeEntry> sizes, string subject,
+            CancellationToken ct = default) =>
+            SetPreferencesAsync(subject,
+                new Dictionary<string, object?> { ["sizes"] = sizes.Select(s => (object?)s.ToWire()).ToList() }, ct);
 
         public Task<JsonElement> ClearPreferencesAsync(string subject,
             CancellationToken ct = default) =>

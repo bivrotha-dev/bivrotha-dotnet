@@ -6,6 +6,7 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- `SizeEntry` and `SetSizesAsync(sizes, subject)` write the `sizes` preference (PF-72, PF-P40): an entry per garment domain and sizing system; unset `System`, `Scale`, `Width` and `Length` are left out.
 - `CatalogChangesAsync(catalog, kind, after, limit)` (`GET /v1/catalogs/changes`), `CatalogImportAsync(url, options)`, `CatalogDeleteAsync(ids, catalog, reason)` and an `effects` argument on `CatalogUpsertAsync` (`profile_only` or `none` for a history load; `all` sends nothing); reason `sold` logs a delete as a sale (MK-44).
 - Every management operation of the shared conformance file as a client method (about 100: `Dsr*`, `Rights*`, `Limits*`, `LogDrains*`, `Properties*`, `PropertyGroups*`, `OperatorAccess*`, `Connectors*`, `Interests*`, `Requests*`, `Members*`, `RecommendBulk*`, `ProfilesExportAsync`, `ProfilesAtAsync`, ...), generated from `sdk/go/gen/mgmt_ops.json` into `BivrothaClient.Admin.g.cs` (`BivrothaClient` is now `partial`); `RecommendBulkDownloadAsync`, `InstallVocabularyAsync(version, merge, pack)`, `Aspects.GetAsync(key, depth, types, minWeight)`.
 - `QuotaExceededException` (429 `quota_exceeded`, OP-45): never retried, even when the body lacks

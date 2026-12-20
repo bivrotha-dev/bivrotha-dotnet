@@ -58,6 +58,23 @@ public class WriteTests
 
     static readonly Subject U1 = new() { AccountId = "u_1" };
 
+    [Fact]
+    public async Task SetSizesSendsEntriesWithoutUnsetKeys()
+    {
+        var (cl, fake) = Client(new[] { "personalization" });
+        Assert.True(await cl.SetSizesAsync(new[]
+        {
+            new SizeEntry { Domain = "shoes", Value = "10.5", System = "us", Scale = "mens" },
+            new SizeEntry { Domain = "tops", Value = "M" },
+        }, "u_1"));
+        var (method, url, body) = fake.Got.Last();
+        Assert.Equal("PUT", method);
+        Assert.EndsWith("/preferences", url.Split('?')[0]);
+        Assert.Equal(
+            Json("{\"values\":{\"sizes\":[{\"domain\":\"shoes\",\"value\":\"10.5\",\"system\":\"us\",\"scale\":\"mens\"},{\"domain\":\"tops\",\"value\":\"M\"}]}}").ToString(),
+            body.ToString());
+    }
+
     public static IEnumerable<object[]> EventIdNames() => Section("eventIdFrom").EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
     public static IEnumerable<object[]> TraceNames() => Section("trace").EnumerateArray()
         .Where(c => !c.TryGetProperty("sdks", out var s) || s.EnumerateArray().Any(x => x.GetString() == "dotnet"))
