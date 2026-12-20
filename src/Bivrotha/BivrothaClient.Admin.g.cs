@@ -422,5 +422,13 @@ namespace Bivrotha
         /// <summary>DELETE /catalogs/complements; the decoded JSON.</summary>
         public Task<JsonElement> CatalogsComplementsDeleteAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
             MgmtCallAsync("DELETE", "/catalogs/complements", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>PUT /computed-traits; the decoded JSON.</summary>
+        public Task<JsonElement> ComputedTraitsUpdateAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("PUT", "/computed-traits", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>POST /predictions; the decoded JSON.</summary>
+        public Task<JsonElement> PredictionsCreateAsync(object model, CancellationToken ct = default) =>
+            MgmtBodyAsync("POST", "/predictions", new string[] {  }, model, ct);
     }
 }
