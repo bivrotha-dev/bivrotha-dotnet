@@ -57,8 +57,10 @@ public class ManagementTests
     }
 
     // The management cases and the jobs cases share one format.
-    static readonly List<JsonElement> Cases = new[] { "management", "jobs" }
-        .SelectMany(sec => JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty(sec).GetProperty("cases").EnumerateArray().Select(x => x.Clone()))
+    // catalog: only the MK-44 cases (changes, effects); the rest of the section is node-only so far.
+    static readonly List<JsonElement> Cases = new[] { "management", "jobs", "catalog" }
+        .SelectMany(sec => JsonDocument.Parse(File.ReadAllText(FixturePath())).RootElement.GetProperty(sec).GetProperty("cases").EnumerateArray().Select(x => x.Clone())
+            .Where(x => sec != "catalog" || System.Text.RegularExpressions.Regex.IsMatch(x.GetProperty("name").GetString()!, "^(changes |upsert sends effects|upsert leaves effects|import posts effects)")))
         .ToList();
 
     public static IEnumerable<object[]> Names() => Cases.Select(c => new object[] { c.GetProperty("name").GetString()! });
@@ -161,6 +163,21 @@ public class ManagementTests
             "billing" => () => cl.BillingAsync(),
             "tombstone.get" => () => cl.GetTombstoneAsync(call.GetProperty("subject").GetString()!),
             "tombstone.lift" => () => cl.LiftTombstoneAsync(call.GetProperty("subject").GetString()!, call.GetProperty("reason").GetString()!),
+            "catalog.changes" => () => cl.CatalogChangesAsync(call.TryGetProperty("catalog", out var cat) ? cat.GetString() : null,
+                call.TryGetProperty("kind", out var kd) ? kd.GetString() : null, call.TryGetProperty("after", out var af) ? af.GetInt64() : null,
+                call.TryGetProperty("limit", out var lm) ? lm.GetInt32() : null),
+            "catalog.upsert" => async () =>
+            {
+                var items = call.GetProperty("items").EnumerateArray().Select(x => (object)x.Clone()).ToList();
+                var (up, del) = await cl.CatalogUpsertAsync(items, call.TryGetProperty("catalog", out var uc) ? uc.GetString()! : "default",
+                    call.TryGetProperty("mode", out var um) ? um.GetString()! : "upsert", default, call.TryGetProperty("effects", out var ue) ? ue.GetString() : null);
+                return JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["upserted"] = up, ["deleted"] = del });
+            },
+            "catalog.import" => () => cl.CatalogImportAsync(call.GetProperty("url").GetString()!,
+                call.EnumerateObject().Where(p => p.Name is not ("op" or "url")).ToDictionary(p => p.Name, p => (object?)p.Value.Clone())),
+            "catalog.delete" => async () => JsonSerializer.SerializeToElement(new { deleted = await cl.CatalogDeleteAsync(
+                call.GetProperty("ids").EnumerateArray().Select(x => x.GetString()!).ToList(), call.TryGetProperty("catalog", out var dc) ? dc.GetString()! : "default",
+                call.TryGetProperty("reason", out var dr) ? dr.GetString() : null) }),
             "jobs.list" => () => cl.Jobs.ListAsync(Strs(call, "kind", "status", "limit", "cursor")),
             "jobs.get" => () => cl.Jobs.GetAsync(call.GetProperty("id").GetString()!),
             "jobs.cancel" => () => cl.Jobs.CancelAsync(call.GetProperty("id").GetString()!),

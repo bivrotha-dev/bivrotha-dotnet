@@ -1194,9 +1194,11 @@ namespace Bivrotha
         /// <summary>
         /// PUT /catalogs/items in chunks of 1000. mode "replace" over more than one chunk uses a replace
         /// session: nothing is deleted until commit; a failed chunk aborts it. Returns upserted and deleted.
+        /// effects "profile_only" or "none" (MK-44) stores the items without letting their changes start journeys
+        /// (a history load); "all" or null sends nothing.
         /// </summary>
         public async Task<(long Upserted, long? Deleted)> CatalogUpsertAsync(IReadOnlyList<object> items,
-            string catalog = "default", string mode = "upsert", CancellationToken ct = default)
+            string catalog = "default", string mode = "upsert", CancellationToken ct = default, string? effects = null)
         {
             if (items.Count == 0) return (0, null);
             var url = Mgmt("/catalogs/items");
@@ -1215,6 +1217,7 @@ namespace Bivrotha
                         ["catalog"] = catalog, ["mode"] = mode, ["items"] = items.Skip(i).Take(1000).ToList(),
                     };
                     if (rid != null) body["replaceId"] = rid;
+                    if (effects is "profile_only" or "none") body["effects"] = effects;
                     var r = await SendAsync(HttpMethod.Put, url, body, NewUuidV7(), ct).ConfigureAwait(false);
                     if (r.ValueKind == JsonValueKind.Object)
                     {
@@ -1236,6 +1239,39 @@ namespace Bivrotha
             }
             return (upserted, deleted);
         }
+
+        /// <summary>POST /catalogs/items/import (RC-27): queues an import of the file at <paramref name="url"/>; the
+        /// <paramref name="options"/> (catalog, format, compression, mode, replaceId, maxRejects, effects) are posted as given.</summary>
+        public Task<JsonElement> CatalogImportAsync(string url, IDictionary<string, object?>? options = null, CancellationToken ct = default)
+        {
+            var body = new Dictionary<string, object?> { ["url"] = url };
+            foreach (var kv in options ?? new Dictionary<string, object?>()) body[kv.Key] = kv.Value;
+            return SendAsync(HttpMethod.Post, Mgmt("/catalogs/items/import"), body, NewUuidV7(), ct);
+        }
+
+        /// <summary>DELETE /catalogs/items by ids, in chunks of 1000. reason "sold" (MK-44) logs each delete as a sale,
+        /// which starts the journeys whose entry is a sold change; the default "removed" starts none. Returns the count deleted.</summary>
+        public async Task<long> CatalogDeleteAsync(IReadOnlyList<string> ids, string catalog = "default", string? reason = null, CancellationToken ct = default)
+        {
+            long deleted = 0;
+            for (var i = 0; i < ids.Count; i += 1000)
+            {
+                var body = new Dictionary<string, object?> { ["catalog"] = catalog, ["ids"] = ids.Skip(i).Take(1000).ToList() };
+                if (reason == "sold") body["reason"] = "sold";
+                var r = await SendAsync(HttpMethod.Delete, Mgmt("/catalogs/items"), body, NewUuidV7(), ct).ConfigureAwait(false);
+                if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("deleted", out var d)) deleted += d.GetInt64();
+            }
+            return deleted;
+        }
+
+        /// <summary>GET /catalogs/changes (MK-44): what the catalog log detected (created, price_dropped, back_in_stock,
+        /// sold, ...), oldest first. Page with <paramref name="after"/> (the last changeId read); nextAfter is set while
+        /// more follow. Only the options given are sent; the answer is returned as it came.</summary>
+        public Task<JsonElement> CatalogChangesAsync(string? catalog = null, string? kind = null, long? after = null, int? limit = null, CancellationToken ct = default) =>
+            SendAsync(HttpMethod.Get, Mgmt("/catalogs/changes", new Dictionary<string, string?>
+            {
+                ["catalog"] = catalog, ["kind"] = kind, ["after"] = after?.ToString(), ["limit"] = limit?.ToString(),
+            }), null, null, ct);
 
         async Task<string> TokenAsync(CancellationToken ct)
         {
