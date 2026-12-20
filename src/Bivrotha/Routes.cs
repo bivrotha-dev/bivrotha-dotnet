@@ -51,6 +51,8 @@ namespace Bivrotha
         public const string Refunds = "/v1/refunds";
         public const string Refund = "/v1/refunds/{id}";
         public const string PredictionScoresLookup = "/v1/predictions/scores/lookup";
+        public const string CatalogAvailability = "/v1/catalogs/availability";
+        public const string CatalogSignals = "/v1/catalogs/signals";
         public const string EmbedTokens = "/v1/embed-tokens";
         public const string Whoami = "/v1/whoami";
         public const string ProfileWearers = "/v1/profiles/{subject}/wearers";
