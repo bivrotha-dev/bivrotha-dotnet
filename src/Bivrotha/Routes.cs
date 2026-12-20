@@ -31,6 +31,7 @@ namespace Bivrotha
         public const string BulkImport = "/v1/import";
         public const string SegmentMembership = "/v1/segments/{segment}/membership/{subject}";
         public const string Consent = "/v1/consent/{subject}";
+        public const string FlagsUsage = "/v1/flags/usage";
         public const string VisitorTokensRevoke = "/v1/visitor-tokens/revoke";
         public const string AppChallenge = "/v1/app-tokens/challenge";
         public const string AppTokens = "/v1/app-tokens";
