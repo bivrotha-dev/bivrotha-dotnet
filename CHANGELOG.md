@@ -6,6 +6,7 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- `CatalogsComplementsGetAsync`, `CatalogsComplementsPutAsync` and `CatalogsComplementsDeleteAsync` (RC-63, RC-P29) read, write and delete the catalog complement map (manual rows and learned pairs); a recommend body with `strategy: "complements"` and `rules.complements.weights` is sent as-is (complete the look) and may answer fallback `no_complements`.
 - `SizeEntry` and `SetSizesAsync(sizes, subject)` write the `sizes` preference (PF-72, PF-P40): an entry per garment domain and sizing system; unset `System`, `Scale`, `Width` and `Length` are left out.
 - `CatalogChangesAsync(catalog, kind, after, limit)` (`GET /v1/catalogs/changes`), `CatalogImportAsync(url, options)`, `CatalogDeleteAsync(ids, catalog, reason)` and an `effects` argument on `CatalogUpsertAsync` (`profile_only` or `none` for a history load; `all` sends nothing); reason `sold` logs a delete as a sale (MK-44).
 - Every management operation of the shared conformance file as a client method (about 100: `Dsr*`, `Rights*`, `Limits*`, `LogDrains*`, `Properties*`, `PropertyGroups*`, `OperatorAccess*`, `Connectors*`, `Interests*`, `Requests*`, `Members*`, `RecommendBulk*`, `ProfilesExportAsync`, `ProfilesAtAsync`, ...), generated from `sdk/go/gen/mgmt_ops.json` into `BivrothaClient.Admin.g.cs` (`BivrothaClient` is now `partial`); `RecommendBulkDownloadAsync`, `InstallVocabularyAsync(version, merge, pack)`, `Aspects.GetAsync(key, depth, types, minWeight)`.

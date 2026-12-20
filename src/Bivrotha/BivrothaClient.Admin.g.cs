@@ -410,5 +410,17 @@ namespace Bivrotha
         /// <summary>DELETE /recommend/bulk/{…}; the decoded JSON.</summary>
         public Task<JsonElement> RecommendBulkCancelAsync(string id, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
             MgmtCallAsync("DELETE", "/recommend/bulk/{}", new string[] { id }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>GET /catalogs/complements; the decoded JSON.</summary>
+        public Task<JsonElement> CatalogsComplementsGetAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("GET", "/catalogs/complements", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
+
+        /// <summary>PUT /catalogs/complements; the decoded JSON.</summary>
+        public Task<JsonElement> CatalogsComplementsPutAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("PUT", "/catalogs/complements", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
+
+        /// <summary>DELETE /catalogs/complements; the decoded JSON.</summary>
+        public Task<JsonElement> CatalogsComplementsDeleteAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
+            MgmtCallAsync("DELETE", "/catalogs/complements", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
     }
 }
