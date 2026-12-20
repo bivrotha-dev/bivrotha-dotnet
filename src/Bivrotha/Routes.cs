@@ -47,6 +47,7 @@ namespace Bivrotha
         public const string Whoami = "/v1/whoami";
         public const string ProfileWearers = "/v1/profiles/{subject}/wearers";
         public const string ProfileWearer = "/v1/profiles/{subject}/wearers/{wearer}";
+        public const string ProfileNextQuestions = "/v1/profiles/{subject}/next-questions";
         public const string ProfileFixtures = "/v1/profiles/fixtures";
         public const string ProfileWhyNot = "/v1/profiles/{subject}/why-not";
         public const string RecommendBatch = "/v1/recommend/batch";
