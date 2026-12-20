@@ -72,6 +72,24 @@ public class ManagementTests
         _ => e.GetRawText(),
     };
 
+    // Every field of want is in got (extra response fields are fine).
+    static bool Within(JsonElement want, JsonElement got)
+    {
+        switch (want.ValueKind)
+        {
+            case JsonValueKind.Object:
+                return got.ValueKind == JsonValueKind.Object && want.EnumerateObject().All(p =>
+                    got.TryGetProperty(p.Name, out var g) ? Within(p.Value, g) : p.Value.ValueKind == JsonValueKind.Null);
+            case JsonValueKind.Array:
+                return got.ValueKind == JsonValueKind.Array && got.GetArrayLength() == want.GetArrayLength() &&
+                    want.EnumerateArray().Zip(got.EnumerateArray(), (a, b) => Within(a, b)).All(x => x);
+            case JsonValueKind.Null:
+                return got.ValueKind == JsonValueKind.Null || got.ValueKind == JsonValueKind.Undefined;
+            default:
+                return Canon(want) == Canon(got);
+        }
+    }
+
     sealed class App : HttpMessageHandler
     {
         public readonly List<string> Got = new();
@@ -126,9 +144,10 @@ public class ManagementTests
         var key = call.TryGetProperty("key", out var k) ? k.GetString()! : "";
         Func<Task<JsonElement>> run = call.GetProperty("op").GetString() switch
         {
-            "aspects.list" => () => cl.Aspects.ListAsync(Strs(call, "search", "domain", "sensitivity", "limit", "cursor")),
+            "aspects.list" => () => cl.Aspects.ListAsync(Strs(call, "search", "domain", "sensitivity", "limit", "cursor", "type", "origin")),
             "aspects.all" => () => Collect(cl.Aspects.AllAsync(Strs(call, "search", "domain", "sensitivity", "limit"))),
-            "aspects.get" => () => cl.Aspects.GetAsync(key, call.TryGetProperty("depth", out var d) ? d.GetInt32() : null),
+            "aspects.get" => () => cl.Aspects.GetAsync(key, call.TryGetProperty("depth", out var d) ? d.GetInt32() : null,
+                call.TryGetProperty("types", out var ty) ? ty.GetString() : null, call.TryGetProperty("minWeight", out var mw) ? mw.GetDouble() : null),
             "aspects.setOverride" => () => cl.Aspects.SetOverrideAsync(key, call.GetProperty("override")),
             "aspects.clearOverride" => async () => { await cl.Aspects.ClearOverrideAsync(key); return default; },
             "paginate" => async () =>
@@ -148,8 +167,18 @@ public class ManagementTests
             "jobs.wait" => () => cl.Jobs.WaitAsync(call.GetProperty("id").GetString()!,
                 call.TryGetProperty("timeoutMs", out var tm) ? TimeSpan.FromMilliseconds(tm.GetDouble()) : null,
                 call.TryGetProperty("intervalMs", out var im) ? TimeSpan.FromMilliseconds(im.GetDouble()) : null),
-            "vocabulary.install" => () => cl.InstallVocabularyAsync(call.GetProperty("version").GetString()!, call.GetProperty("merge").GetBoolean()),
-            var op => throw new InvalidOperationException("unknown op " + op),
+            "vocabulary.install" => () => cl.InstallVocabularyAsync(call.TryGetProperty("version", out var ver) ? ver.GetString()! : "v1",
+                call.TryGetProperty("merge", out var mg) && mg.GetBoolean(), call.TryGetProperty("pack", out var pk) ? pk.GetString() : null),
+            "members.tokens" => async () => // list, then end one token when the case names it
+            {
+                var uid = call.GetProperty("userId").GetString()!;
+                var org = new Dictionary<string, object?> { ["orgId"] = call.GetProperty("orgId").GetString() };
+                var list = await cl.MembersTokensAsync(uid, org);
+                return call.TryGetProperty("revoke", out var rv) ? await cl.MembersRevokeTokenAsync(uid, rv.GetString()!, org) : list;
+            },
+            "recommend.bulk.download" => async () => JsonSerializer.SerializeToElement(await cl.RecommendBulkDownloadAsync(call.GetProperty("id").GetString()!)),
+            var op when MgmtOps.Ops.Contains(op!) => () => MgmtOps.Call(cl, call),
+            var op => throw new InvalidOperationException("no .NET client method for op " + op), // fail, never skip
         };
         if (c.TryGetProperty("error", out var want))
         {
@@ -164,7 +193,11 @@ public class ManagementTests
             }
             if (e.Code == "invalid_cursor") Assert.IsType<InvalidCursorException>(e);
         }
-        else Assert.Equal(Canon(c.GetProperty("result")), Canon(await run()));
+        else
+        {
+            var got = await run();
+            Assert.True(Within(c.GetProperty("result"), got), "result " + Canon(got) + ", want " + Canon(c.GetProperty("result")));
+        }
         var wantReqs = c.GetProperty("exchanges").EnumerateArray().Select(x =>
         {
             var r = x.GetProperty("request").EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
