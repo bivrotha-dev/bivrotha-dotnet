@@ -66,6 +66,15 @@ is never retried: it throws `QuotaExceededException` (`Meter`, `Scope`, `Limit`,
 | `DsrExportLinkAsync(id, params)`, `LogDrainsCreateAsync(params)`, `OperatorAccessApproveAsync(id)`, ... | `/api/v1/...`                  | Every other management operation (about 100: `Dsr*`, `Rights*`, `Limits*`, `LogDrains*`, `Properties*`, `Connectors*`, `Interests*`, `RecommendBulk*`, ...), named for the Node call. Path ids are arguments; `params` carries the query fields or the JSON body; the result is the decoded `JsonElement`. `AspectsAllChangesAsync` and `ProfilesExportAsync` are lazy `IAsyncEnumerable`s; `RecommendBulkDownloadAsync(id)` returns the run's rows. Generated from `sdk/go/gen/mgmt_ops.json` into `BivrothaClient.Admin.g.cs` |
 | `NormalizeContact`, `NewUuidV7`                                                        |                                            | Helpers                                                                                                                                                                       |
 
+## Signed envelopes
+
+```csharp
+var results = await Envelopes.SendEnvelopesAsync(ingestUrl, sourceSecret, new[] {
+    new SignedEnvelope { Id = "e1", Type = "acme.form.submitted", OccurredAt = "2026-12-19T10:00:00Z", Person = new EnvelopePerson { Id = "acc_1" } } });
+```
+
+Sends 1 to 100 envelopes (`Envelopes.MaxBatch`) to a connector source (the `ingestUrl` of `POST /integrations`), signed with its secret in `X-Bivrotha-Signature`. A batch is not atomic: read the per-item results (`Status` accepted, ignored or invalid), one per envelope in request order. A refused request throws `BivrothaException`. `Webhook.Sign` and `Webhook.Verify(secret, rawBody, header)` sign and check the same header (any `v1` may match while a secret is rotated).
+
 ## Compatibility and support
 
 - Feature support across every SDK: [SDK support matrix](SUPPORT-MATRIX.md). Every SDK runs the one shared conformance file (`sdk/conformance.json`, `testdata/conformance.json` in this repo): consent gating, batching, retries, UUIDv7 ids, purposes.
