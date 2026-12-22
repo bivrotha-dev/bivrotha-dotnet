@@ -2,7 +2,7 @@
 
 All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semver](https://semver.org/) (see STABILITY.md).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-22
 
 ### Added
 
@@ -49,6 +49,12 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 - Warns once when the `ApiKey` does not start with `bvk_` (`expected a bvk_ secret key`). The key is never printed.
 - A server event with only an account id sends `subject {accountId}` and no `propertyIdScoped`; the
   event id never stands in for a subject.
+
+### Migration
+
+- The default `HttpClient` timeout is 15 s (was 10 s); set your own `HttpClient.Timeout` to keep 10 s.
+- A new one-time warning appears if the API key does not start with `bvk_`; use a secret key to silence it.
+- A server event with only an account id now sends `subject {accountId}`; nothing to change unless you relied on the event id as the subject.
 
 ## [0.4.1] - 2026-12-19
 
