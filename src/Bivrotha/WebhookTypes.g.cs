@@ -522,6 +522,8 @@ namespace Bivrotha
         ["token.update"] = "management",
         ["trait_changed"] = "data",
         ["trash.clear"] = "management",
+        ["user.signup"] = "management",
+        ["user.verified"] = "management",
         ["vault_key.check_failed"] = "management",
         ["vault_key.set"] = "management",
         ["warehouse.contract_deprecated"] = "management",
