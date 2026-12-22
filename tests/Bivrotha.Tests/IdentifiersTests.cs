@@ -34,6 +34,7 @@ public class IdentifiersTests
     public void Conformance(string name)
     {
         var c = Cases.EnumerateArray().First(x => x.GetProperty("name").GetString() == name);
+        List<string>? List(string k) => c.TryGetProperty(k, out var v) ? v.EnumerateArray().Select(x => x.GetString()!).ToList() : null;
         string? Opt(string k) => c.TryGetProperty(k, out var v) ? v.GetString() : null;
         var input = c.GetProperty("input");
         var expect = Plain(c.GetProperty("expect"));
@@ -42,7 +43,7 @@ public class IdentifiersTests
             "normalizeEmail" => Identifiers.NormalizeEmail(input.GetString()!),
             "normalizePhone" => Identifiers.NormalizePhone(input.GetString()!, Opt("defaultCallingCode")),
             "hashIdentifier" => Identifiers.HashIdentifier(Opt("kind")!, input.GetString()!, Opt("defaultCallingCode")),
-            _ => Identifiers.ScrubPii(Plain(input)),
+            _ => Identifiers.ScrubPii(Plain(input), List("allow"), List("deny")),
         };
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(expect), System.Text.Json.JsonSerializer.Serialize(got));
     }

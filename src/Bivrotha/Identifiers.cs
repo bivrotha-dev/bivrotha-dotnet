@@ -12,7 +12,19 @@ namespace Bivrotha
     public static class Identifiers
     {
         static readonly Regex EmailInText = new(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
-        static readonly string[] Sensitive = { "password", "passwd", "secret", "token", "ssn", "cvv", "cvc", "cardnumber", "authorization", "apikey" };
+        // A key is secret by its whole segments (camelCase, _, -, .), never by a substring: max_tokens, token_count,
+        // tokenizer and passwordless_enabled are not.
+        static readonly HashSet<string> Words = new() { "password", "passwd", "pwd", "passphrase", "secret", "ssn", "cvv", "cvc", "authorization" };
+        static readonly HashSet<string> Joined = new() { "apikey", "accesskey", "privatekey", "secretkey", "cardnumber", "cardnum", "accesstoken", "refreshtoken", "idtoken", "authtoken", "apitoken", "bearertoken", "sessiontoken", "csrftoken" };
+
+        static bool SecretKey(string key)
+        {
+            var seg = Regex.Split(Regex.Replace(key, "([a-z0-9])([A-Z])", "$1 $2"), "[^A-Za-z0-9]+").Where(x => x.Length > 0).Select(x => x.ToLowerInvariant()).ToList();
+            if (seg.Count == 1 && seg[0] == "token") return true;
+            for (var i = 0; i < seg.Count; i++)
+                if (Words.Contains(seg[i]) || Joined.Contains(seg[i]) || (i > 0 && Joined.Contains(seg[i - 1] + seg[i]))) return true;
+            return false;
+        }
 
         /// <summary>Trimmed, lower-cased address; for gmail.com and googlemail.com also without dots and +tag. null when it is not an address.</summary>
         public static string? NormalizeEmail(string raw)
@@ -56,19 +68,26 @@ namespace Bivrotha
             return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(v)).Select(b => b.ToString("x2")));
         }
 
-        /// <summary>A copy (dictionaries, lists and strings) with sensitive keys set to "[redacted]" and email addresses in text to "[email]".</summary>
-        public static object? ScrubPii(object? value)
+        /// <summary>A copy (dictionaries, lists and strings) with secret keys set to "[redacted]" and email addresses in text to "[email]". allow and deny are key names (any case, exact) that are never or always redacted; deny wins.</summary>
+        public static object? ScrubPii(object? value, IEnumerable<string>? allow = null, IEnumerable<string>? deny = null)
+        {
+            var a = new HashSet<string>((allow ?? Array.Empty<string>()).Select(x => x.ToLowerInvariant()));
+            var d = new HashSet<string>((deny ?? Array.Empty<string>()).Select(x => x.ToLowerInvariant()));
+            return Walk(value, a, d);
+        }
+
+        static object? Walk(object? value, HashSet<string> a, HashSet<string> d)
         {
             switch (value)
             {
                 case string s: return EmailInText.Replace(s, "[email]");
-                case IDictionary<string, object?> d:
-                    return d.ToDictionary(kv => kv.Key, kv =>
+                case IDictionary<string, object?> m:
+                    return m.ToDictionary(kv => kv.Key, kv =>
                     {
-                        var key = kv.Key.ToLowerInvariant().Replace("_", "").Replace("-", "");
-                        return Sensitive.Any(key.Contains) ? "[redacted]" : ScrubPii(kv.Value);
+                        var l = kv.Key.ToLowerInvariant();
+                        return d.Contains(l) || (!a.Contains(l) && SecretKey(kv.Key)) ? "[redacted]" : Walk(kv.Value, a, d);
                     });
-                case IList l when value is not string: return l.Cast<object?>().Select(ScrubPii).ToList();
+                case IList l when value is not string: return l.Cast<object?>().Select(x => Walk(x, a, d)).ToList();
                 default: return value;
             }
         }
