@@ -10,7 +10,7 @@ public class IdentifiersTests
 {
     static string FixturePath([System.Runtime.CompilerServices.CallerFilePath] string here = "")
     {
-        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, ".."));
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../.."));
         var mirror = Path.Combine(root, "testdata/conformance.json");
         return File.Exists(mirror) ? mirror : Path.Combine(root, "../conformance.json");
     }

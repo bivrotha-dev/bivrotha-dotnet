@@ -11,11 +11,11 @@ namespace Bivrotha
     /// <summary>Identifier helpers (shared vectors: sdk/conformance.d/dx-sdk-helpers.json, run by every SDK).</summary>
     public static class Identifiers
     {
-        static readonly Regex EmailInText = new(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
+        static readonly Regex EmailInText = new Regex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
         // A key is secret by its whole segments (camelCase, _, -, .), never by a substring: max_tokens, token_count,
         // tokenizer and passwordless_enabled are not.
-        static readonly HashSet<string> Words = new() { "password", "passwd", "pwd", "passphrase", "secret", "ssn", "cvv", "cvc", "authorization" };
-        static readonly HashSet<string> Joined = new() { "apikey", "accesskey", "privatekey", "secretkey", "cardnumber", "cardnum", "accesstoken", "refreshtoken", "idtoken", "authtoken", "apitoken", "bearertoken", "sessiontoken", "csrftoken" };
+        static readonly HashSet<string> Words = new HashSet<string> { "password", "passwd", "pwd", "passphrase", "secret", "ssn", "cvv", "cvc", "authorization" };
+        static readonly HashSet<string> Joined = new HashSet<string> { "apikey", "accesskey", "privatekey", "secretkey", "cardnumber", "cardnum", "accesstoken", "refreshtoken", "idtoken", "authtoken", "apitoken", "bearertoken", "sessiontoken", "csrftoken" };
 
         static bool SecretKey(string key)
         {
@@ -87,7 +87,7 @@ namespace Bivrotha
                         var l = kv.Key.ToLowerInvariant();
                         return d.Contains(l) || (!a.Contains(l) && SecretKey(kv.Key)) ? "[redacted]" : Walk(kv.Value, a, d);
                     });
-                case IList l when value is not string: return l.Cast<object?>().Select(x => Walk(x, a, d)).ToList();
+                case IList l: return l.Cast<object?>().Select(x => Walk(x, a, d)).ToList();
                 default: return value;
             }
         }
