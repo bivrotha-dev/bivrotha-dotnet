@@ -124,6 +124,42 @@ public class EnvelopesTests
             c.GetProperty("header").GetString(), null, DateTimeOffset.FromUnixTimeSeconds(c.GetProperty("now").GetInt64())));
     }
 
+    public static IEnumerable<object[]> WebhookCases() =>
+        Whole.GetProperty("webhooks").GetProperty("cases").EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
+
+    [Theory]
+    [MemberData(nameof(WebhookCases))]
+    public void ConstructEventRunsTheSharedWebhookCases(string name)
+    {
+        var c = Case("webhooks", name);
+        string secret = c.GetProperty("secret").GetString()!, body = c.GetProperty("body").GetString()!;
+        var now = c.GetProperty("now").GetInt64();
+        var t = now + (c.TryGetProperty("skew", out var sk) ? sk.GetInt64() : 0);
+        string? sig = c.GetProperty("signature").GetString() switch
+        {
+            "v1" => Webhook.Sign(secret, body, t),
+            "v1_overlap" => Webhook.Sign("another", body, t) + ",v1=" + Webhook.Sign(secret, body, t).Split(new[] { ",v1=" }, StringSplitOptions.None)[1],
+            "bad" => Webhook.Sign("another", body, t),
+            "sha256" => "sha256=" + string.Concat(new System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(secret)).ComputeHash(Encoding.UTF8.GetBytes(body)).Select(b => b.ToString("x2"))),
+            _ => null,
+        };
+        var bare = c.TryGetProperty("bare", out var b0) && b0.GetBoolean();
+        var headers = bare ? new Dictionary<string, string>() : c.GetProperty("headers").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
+        var seen = c.TryGetProperty("tamper", out var tm) && tm.GetBoolean() ? body + " " : body;
+        var strict = c.TryGetProperty("strict", out var st) && st.GetBoolean();
+        var expect = c.GetProperty("expect");
+        Func<WebhookEvent> build = () => Webhook.ConstructEvent(secret, seen, headers, sig, bare ? c.GetProperty("event").GetString() : null, null, strict, null, DateTimeOffset.FromUnixTimeSeconds(now));
+        if (expect.TryGetProperty("error", out var err))
+            Assert.Equal(err.GetString(), Assert.Throws<BivrothaException>(build).Code);
+        else
+        {
+            var ev = build();
+            Assert.Equal(expect.GetProperty("type").GetString(), ev.Type);
+            Assert.Equal(expect.GetProperty("family").GetString(), ev.Family);
+            Assert.Equal(expect.GetProperty("deliveryId").GetString(), ev.DeliveryId);
+        }
+    }
+
     [Fact]
     public void SignReproducesAVectorSignature()
     {
