@@ -82,9 +82,7 @@ namespace Bivrotha
         public Func<TimeSpan, CancellationToken, Task>? Sleep { get; set; }
         /// <summary>Client-credentials endpoint (the management app, not the edge).</summary>
         public string TokenUrl { get; set; } = BivrothaClient.DefaultTokenUrl;
-        /// <summary>How long the flag ruleset is cached before an ETag re-read; default 30 s.</summary>
-        public TimeSpan FlagsTtl { get; set; } = TimeSpan.FromSeconds(30);
-        /// <summary>Overrides the property environment in the flag document; also the data space of management calls (?environment=, prod is not sent).</summary>
+        /// <summary>The data space of management calls (?environment=, prod is not sent).</summary>
         public string? Environment { get; set; }
         /// <summary>Keeps sends that fail transiently in an outbox file here, replayed in order.</summary>
         public string? OfflineDir { get; set; }
@@ -270,18 +268,7 @@ namespace Bivrotha
         string? jwt;
         DateTimeOffset jwtExp;
         volatile HashSet<string>? consent; // null = unset = denied
-        // flags by key, environment, etag, fetched at
-        volatile FlagCache? flags;
-        readonly HashSet<string> exposed = new HashSet<string>();
         readonly SemaphoreSlim outboxLock = new SemaphoreSlim(1, 1);
-
-        sealed class FlagCache
-        {
-            public Dictionary<string, JsonElement> Flags = new Dictionary<string, JsonElement>();
-            public string? Env;
-            public string Etag = "";
-            public DateTimeOffset At;
-        }
 
         string? Outbox => string.IsNullOrEmpty(o.OfflineDir) ? null : System.IO.Path.Combine(o.OfflineDir!, "bivrotha-outbox.jsonl");
 
@@ -640,92 +627,6 @@ namespace Bivrotha
                 return left.Count;
             }
             finally { outboxLock.Release(); }
-        }
-
-        /// <summary>Fetches the flag document now (conditional on the last ETag).</summary>
-        public async Task RefreshFlagsAsync(CancellationToken ct = default)
-        {
-            var cur = flags;
-            using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + Routes.Flags);
-            await AuthorizeAsync(req, ct).ConfigureAwait(false);
-            if (cur != null && cur.Etag.Length > 0) req.Headers.TryAddWithoutValidation("if-none-match", cur.Etag);
-            using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
-            var raw = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
-            if ((int)res.StatusCode == 304 && cur != null)
-            {
-                flags = new FlagCache { Flags = cur.Flags, Env = cur.Env, Etag = cur.Etag, At = DateTimeOffset.UtcNow };
-                return;
-            }
-            if ((int)res.StatusCode >= 300) throw BivrothaException.From((int)res.StatusCode, raw);
-            using var doc = JsonDocument.Parse(raw);
-            var next = new FlagCache { Etag = res.Headers.ETag?.ToString() ?? "", At = DateTimeOffset.UtcNow };
-            if (doc.RootElement.TryGetProperty("environment", out var env) && env.ValueKind == JsonValueKind.String)
-                next.Env = env.GetString();
-            if (doc.RootElement.TryGetProperty("flags", out var fs) && fs.ValueKind == JsonValueKind.Array)
-                foreach (var f in fs.EnumerateArray())
-                    if (f.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String) next.Flags[k.GetString()!] = f.Clone();
-            flags = next;
-        }
-
-        /// <summary>
-        /// Evaluates key locally for subject (the account id once known, so the variant is the same on
-        /// every device). Without the personalization purpose or for an unknown flag: the fallback.
-        /// One $exposure event is tracked per subject, flag and variant.
-        /// </summary>
-        public async Task<FlagDecision> FlagDecisionAsync(string key, string? subject, IEnumerable<string>? segments = null,
-            IDictionary<string, object?>? traits = null, string fallback = "control", CancellationToken ct = default)
-        {
-            if (!Allowed("personalization")) return FlagDecision.Miss(fallback, "no_consent");
-            var cur = flags;
-            if (cur == null || DateTimeOffset.UtcNow - cur.At >= o.FlagsTtl)
-            {
-                try { await RefreshFlagsAsync(ct).ConfigureAwait(false); }
-                catch (Exception) when (cur != null && !ct.IsCancellationRequested) { }
-                catch (Exception) when (!ct.IsCancellationRequested) { return FlagDecision.Miss(fallback, "unknown_flag"); }
-                cur = flags!;
-            }
-            if (!cur.Flags.TryGetValue(key, out var f)) return FlagDecision.Miss(fallback, "unknown_flag");
-            var ctx = Flags.Parse(JsonSerializer.Serialize(new Dictionary<string, object?>
-            {
-                ["subject"] = subject, ["personalization"] = true,
-                ["segments"] = (segments ?? Enumerable.Empty<string>()).ToList(),
-                ["traits"] = traits ?? new Dictionary<string, object?>(),
-                ["environment"] = o.Environment ?? cur.Env,
-                ["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            }));
-            var d = Flags.Evaluate(f, ctx);
-            if (d.Exposure && !string.IsNullOrEmpty(subject))
-            {
-                var epoch = f.ValueKind == JsonValueKind.Object && f.TryGetProperty("epoch", out var ep) && ep.ValueKind == JsonValueKind.Number
-                    ? ep.GetInt64() : 0L;
-                await ExposeAsync(key, d.Variant, subject!, epoch, ct).ConfigureAwait(false);
-            }
-            return d.WithReason(d.Exposure ? "evaluated" : "default");
-        }
-
-        /// <summary>The variant key; see <see cref="FlagDecisionAsync"/>.</summary>
-        public async Task<string> FlagAsync(string key, string? subject, IEnumerable<string>? segments = null,
-            IDictionary<string, object?>? traits = null, string fallback = "control", CancellationToken ct = default) =>
-            (await FlagDecisionAsync(key, subject, segments, traits, fallback, ct).ConfigureAwait(false)).Variant;
-
-        // AJ-83: the epoch is raised when an experiment on the flag starts or resumes; a new one sends again
-        async Task ExposeAsync(string key, string variant, string subject, long epoch, CancellationToken ct)
-        {
-            var k = $"{key}\0{variant}\0{subject}\0{epoch}";
-            lock (exposed)
-            {
-                if (!exposed.Add(k)) return;
-                if (exposed.Count > 50_000) exposed.Clear(); // bounded; readouts dedupe repeats
-            }
-            try
-            {
-                await TrackAsync(new Event
-                {
-                    Name = "$exposure", Subject = new Subject { AnonymousId = subject },
-                    Props = new Dictionary<string, object?> { ["flag"] = key, ["variant"] = variant },
-                }, ct).ConfigureAwait(false);
-            }
-            catch (Exception) when (!ct.IsCancellationRequested) { } // an exposure must never break the caller
         }
 
         public async Task<JsonElement> FeaturesAsync(string subject, IEnumerable<string> patterns, string purpose, CancellationToken ct = default)
