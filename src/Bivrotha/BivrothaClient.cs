@@ -841,7 +841,7 @@ namespace Bivrotha
         /// Mints a visitor token (PRO-6) for the anonymous visitor this server served; the
         /// browser sends it as X-Bivrotha-Visitor to read or change only that visitor's
         /// profile. Returns token, header, subject and expiresAt. ttlSeconds: 60 to 2592000,
-        /// or 0 for 24h.
+        /// or 0 for 1h.
         /// </summary>
         public Task<JsonElement> VisitorTokenAsync(string subject, int ttlSeconds = 0,
             CancellationToken ct = default)
