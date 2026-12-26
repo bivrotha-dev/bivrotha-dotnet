@@ -179,14 +179,6 @@ namespace Bivrotha
         public Task<JsonElement> CatalogSensitivityGetAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
             MgmtCallAsync("GET", "/catalogs/sensitivity", new string[] {  }, @params, new MgmtOpt { Body = "none" }, ct);
 
-        /// <summary>POST /support/tickets; the decoded JSON.</summary>
-        public Task<JsonElement> SupportReportAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
-            MgmtCallAsync("POST", "/support/tickets", new string[] {  }, @params, new MgmtOpt { Body = "rest" }, ct);
-
-        /// <summary>GET /support/tickets/{…}; the decoded JSON.</summary>
-        public Task<JsonElement> SupportGetAsync(string id, IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
-            MgmtCallAsync("GET", "/support/tickets/{}", new string[] { id }, @params, new MgmtOpt { Body = "none" }, ct);
-
         /// <summary>GET /requests; the decoded JSON.</summary>
         public Task<JsonElement> RequestsDeprecatedAsync(IDictionary<string, object?>? @params = null, CancellationToken ct = default) =>
             MgmtCallAsync("GET", "/requests", new string[] {  }, @params, new MgmtOpt { Body = "none", Fixed = new Dictionary<string, string> { ["deprecated"] = "1" } }, ct);

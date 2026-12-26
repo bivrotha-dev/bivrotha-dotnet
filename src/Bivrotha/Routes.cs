@@ -8,8 +8,6 @@ namespace Bivrotha
         public const string Batch = "/v1/batch";
         public const string Identify = "/v1/identify";
         public const string ConsentRevoke = "/v1/consent/revoke";
-        public const string Flags = "/v1/flags";
-        public const string FlagsStream = "/v1/flags/stream";
         public const string Recommend = "/v1/recommend";
         public const string Lookalike = "/v1/lookalike";
         public const string LookalikeScore = "/v1/lookalike/score";
@@ -24,7 +22,6 @@ namespace Bivrotha
         public const string Alias = "/v1/alias";
         public const string EventFate = "/v1/events/{id}";
         public const string Group = "/v1/groups/{group}";
-        public const string Messages = "/v1/profiles/{subject}/messages";
         public const string Traits = "/v1/traits";
         public const string GroupEvent = "/v1/group";
         public const string ProfileLookup = "/v1/profiles/lookup";
@@ -33,7 +30,6 @@ namespace Bivrotha
         public const string Consent = "/v1/consent/{subject}";
         public const string AudienceMember = "/v1/audiences/{id}/members/{subject}";
         public const string AudienceMembersCheck = "/v1/audiences/{id}/members:check";
-        public const string FlagsUsage = "/v1/flags/usage";
         public const string VisitorTokensRevoke = "/v1/visitor-tokens/revoke";
         public const string AppChallenge = "/v1/app-tokens/challenge";
         public const string AppTokens = "/v1/app-tokens";
