@@ -19,6 +19,10 @@ public class EnvTests
     }
 
     [Fact]
+    public void EdgeUrlIsOptional() =>
+        Assert.Equal("https://edge.bivrotha.com", new BivrothaOptions().BaseUrl);
+
+    [Fact]
     public void ApiKeyPrefixWarnsOnce()
     {
         var prev = System.Console.Error;

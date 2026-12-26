@@ -20,7 +20,7 @@ using Bivrotha;
 
 var bv = new BivrothaClient(new BivrothaOptions
 {
-    BaseUrl = "https://edge.bivrotha.com",
+    BaseUrl = "https://edge.bivrotha.com", // optional: this is the default
     ApiKey = Environment.GetEnvironmentVariable("BV_SECRET"),
     PropertyId = Environment.GetEnvironmentVariable("BV_PROPERTY"),
 });
