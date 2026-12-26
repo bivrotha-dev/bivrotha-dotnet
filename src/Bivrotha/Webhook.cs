@@ -112,16 +112,13 @@ namespace Bivrotha
         static BivrothaException Refusal(int status, string code, string message) =>
             new BivrothaException(status, System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { ["error"] = code, ["message"] = message }));
 
-        // The type of a body that carries no X-Bivrotha-Event (journey sends, or a bare signature).
+        // The type of a body that carries no X-Bivrotha-Event.
         static string? TypeOf(System.Text.Json.JsonElement d)
         {
             if (d.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
             string? S(string k) => d.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
             if (S("type") is { } t) return t;
             if (S("source") == "bivrotha" && (S("status") == "firing" || S("status") == "resolved")) return "alert." + S("status");
-            if (S("name") == "journey.send")
-                return d.TryGetProperty("attributes", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.Object && a.TryGetProperty("reason", out _)
-                    ? "journey.message_failed" : "journey.message_sent";
             return S("kind") is { } k && d.TryGetProperty("change_id", out _) ? k : null;
         }
     }

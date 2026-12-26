@@ -1137,7 +1137,7 @@ namespace Bivrotha
         /// <summary>
         /// PUT /catalogs/items in chunks of 1000. mode "replace" over more than one chunk uses a replace
         /// session: nothing is deleted until commit; a failed chunk aborts it. Returns upserted and deleted.
-        /// effects "profile_only" or "none" (MK-44) stores the items without letting their changes start journeys
+        /// effects "profile_only" or "none" (MK-44) stores the items without letting their changes trigger anything
         /// (a history load); "all" or null sends nothing.
         /// </summary>
         public async Task<(long Upserted, long? Deleted)> CatalogUpsertAsync(IReadOnlyList<object> items,
@@ -1193,7 +1193,7 @@ namespace Bivrotha
         }
 
         /// <summary>DELETE /catalogs/items by ids, in chunks of 1000. reason "sold" (MK-44) logs each delete as a sale,
-        /// which starts the journeys whose entry is a sold change; the default "removed" starts none. Returns the count deleted.</summary>
+        /// the default is "removed". Returns the count deleted.</summary>
         public async Task<long> CatalogDeleteAsync(IReadOnlyList<string> ids, string catalog = "default", string? reason = null, CancellationToken ct = default)
         {
             long deleted = 0;
