@@ -1,5 +1,7 @@
 # Bivrotha .NET SDK
 
+> **Status: paused.** This git-only port will not be published to a package registry and gets no new features; installing from the git mirror keeps working.
+
 Server-side .NET client for Bivrotha: consent-gated events, identify with contact tokenisation, and profile reads. Targets netstandard2.0 and net8.0.
 
 ## Install
